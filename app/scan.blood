@@ -64,6 +64,18 @@ priv fn find_logs(mut logs: Vec<Log>, project: u64, dir: str, helper: bool) need
     }
 }
 
+shareable extern service Room { fn give_back(room: [u8]) = "marrow_give_back" }
+
+/// What a log says, and where its last whole line ends. `buf` is left empty, and costs no memory until the next log.
+fn read_log_at(path: str, session: str, mut buf: std.bytes.Bytes) -> Option<(marrow.Log, u64)> needs { std.sys.Fs, Room } {
+    buf.clear()
+    std.sys.Fs.read_into(path, mut buf) ?? return .None
+    let got = (marrow.read_log(buf.view_of(), session), whole_lines(buf.view_of()))
+    Room.give_back(buf.view_of())
+    buf.clear()
+    .Some(move got)
+}
+
 /// Folders macOS asks the user about before an app may list them. marrow doesn't look inside.
 const GUARDED: [str; 7] = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures"]
 
@@ -114,13 +126,13 @@ priv fn place(mut lib: marrow.Library, p: u64) needs { std.sys.Fs } {
 }
 
 /// Everything marrow knows.
-pub fn scan(at: Places) -> marrow.Library needs { std.sys.Fs, std.sys.Clock } {
+pub fn scan(at: Places) -> marrow.Library needs { std.sys.Fs, std.sys.Clock, Room } {
     scan_while(at, |_: marrow.view.Reading| true) ?? marrow.Library.new(0)
 }
 
 /// `scan`, telling `heard` how far it is before each log. `.None` when `heard` says to stop.
 /// Notes go in first, so that logs of any project can point at them.
-pub fn scan_while(at: Places, heard: |marrow.view.Reading| -> bool) -> Option<marrow.Library> needs { std.sys.Fs, std.sys.Clock } {
+pub fn scan_while(at: Places, heard: |marrow.view.Reading| -> bool) -> Option<marrow.Library> needs { std.sys.Fs, std.sys.Clock, Room } {
     let now = std.sys.Clock.wall().ns / 1_000_000_000
     let lib = marrow.Library.new(now)
     lib.offset = std.sys.Clock.zone_offset(std.time.Timestamp { ns: now * 1_000_000_000 }) ?? 0
@@ -132,18 +144,18 @@ pub fn scan_while(at: Places, heard: |marrow.view.Reading| -> bool) -> Option<ma
         let p = lib.add_project(f)
         add_notes(mut lib, p, "$root/$f/memory", "")
     }
-    let buf = std.bytes.Bytes.new()
     let logs: Vec<Log> = []
     for i in 0..folders.len() { find_logs(mut logs, i, "$root/${folders[i]}", false) }
-    let (all, done): (u64, u64) = (0, 0)
-    for l in logs { all += l.len }
+    let (all, done, longest): (u64, u64, u64) = (0, 0, 0)
+    for l in logs { all += l.len; longest = std.num.max(longest, l.len) }
+    // Room for any of them from the start. A buffer that grows leaves its smaller selves behind.
+    let buf = std.bytes.Bytes.with_capacity(longest + 1)
     for i in 0..logs.len() {
         let l: view Log = logs[i]
         if !heard(marrow.view.Reading { log: i + 1, logs: logs.len(), share: done.to_f32() / std.num.max(all, 1).to_f32() }) { return .None }
         done += l.len
-        buf.clear()
-        std.sys.Fs.read_into(l.path, mut buf) ?? continue
-        lib.add_log(l.project, marrow.read_log(buf.view_of(), l.session), l.session, l.helper)
+        let got = read_log_at(l.path, l.session, mut buf) ?? continue
+        lib.add_log(l.project, got.0, l.session, l.helper)
     }
     lib.add_history(marrow.read_history(read_text(at.history)))
     for i in 0..lib.projects.len() { place(mut lib, i) }

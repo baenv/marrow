@@ -34,7 +34,7 @@ fn sort_out(root: str, path: str) -> Heard {
 }
 
 /// Where the last whole line in `b` ends. The line after it may still be on its way.
-priv fn whole_lines(b: [u8]) -> u64 {
+fn whole_lines(b: [u8]) -> u64 {
     let n = b.len()
     while n > 0 && b[n - 1] != '\n' { n -= 1 }
     n
@@ -60,13 +60,11 @@ priv fn Ear.worth(mut ear: Ear, path: str) -> bool needs { std.sys.Fs } {
     false
 }
 
-priv fn Ear.read(mut ear: Ear, mut lib: marrow.Library, project: u64, path: str, session: str, helper: bool) needs { std.sys.Fs } {
+priv fn Ear.read(mut ear: Ear, mut lib: marrow.Library, project: u64, path: str, session: str, helper: bool) needs { std.sys.Fs, Room } {
     let buf = std.bytes.Bytes.new()
-    std.sys.Fs.read_into(path, mut buf) ?? return
-    let log = marrow.read_log(buf.view_of(), session)
+    let (log, seen) = read_log_at(path, session, mut buf) ?? return
     // Claude's words come some lines after the read. Until then, look again.
     let waiting = log.hits.len() > 0 && log.hits[log.hits.len() - 1].event.answer.len() == 0
-    let seen = whole_lines(buf.view_of())
     ear.tails.retain { t => t.path != path }
     ear.tails.push(Tail { path: path.clone(), seen, waiting })
     lib.add_log(project, move log, session, helper)
@@ -81,7 +79,7 @@ priv fn project_of(mut lib: marrow.Library, folder: str) -> u64 needs { std.sys.
 }
 
 /// The library after `paths` changed, or `.None` when that says nothing about any note.
-pub fn Ear.hear(mut ear: Ear, old: marrow.Library, paths: Vec<str>) -> Option<marrow.Library> needs { std.sys.Fs, std.sys.Clock } {
+pub fn Ear.hear(mut ear: Ear, old: marrow.Library, paths: Vec<str>) -> Option<marrow.Library> needs { std.sys.Fs, std.sys.Clock, Room } {
     let now = std.sys.Clock.wall().ns / 1_000_000_000
     let next: Option<marrow.Library> = .None
     for path in paths {
@@ -119,7 +117,7 @@ pub fn Ear.hear(mut ear: Ear, old: marrow.Library, paths: Vec<str>) -> Option<ma
 }
 
 /// Reads everything again, for when changes were missed.
-pub fn Ear.again(mut ear: Ear) -> marrow.Library needs { std.sys.Fs, std.sys.Clock } {
+pub fn Ear.again(mut ear: Ear) -> marrow.Library needs { std.sys.Fs, std.sys.Clock, Room } {
     ear.tails = []
     scan(ear.at)
 }
@@ -144,7 +142,7 @@ priv fn at_log(mail: u64, r: marrow.view.Reading) -> bool {
 
 /// Reads everything for a window that is already open, then listens until it closes. Every change goes on screen
 /// and in the history. A window that closes early stops the reading, and nothing is saved.
-pub fn follow(at: Places, mail: u64) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+pub fn follow(at: Places, mail: u64) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Stdio, Room } {
     let ear = Ear.new(at)
     let lib = scan_while(at, |r: marrow.view.Reading| at_log(mail, r)) ?? return
     try { save(lib, at)? } catch { std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("marrow: couldn't save the history to $path: $kind") }

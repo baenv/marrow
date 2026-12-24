@@ -40,7 +40,7 @@ priv fn font_dir() -> str needs { std.sys.Process, std.sys.Fs } {
 /// `ui.run` with marrow's own fonts. Given `at`, a second thread reads Claude's files there while the
 /// window shows its welcome, and follows them from then on.
 /// 2 when no window opens.
-priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) -> u8 needs { ui.WindowHost, Screen, std.sys.Stdio, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Process } {
+priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) -> u8 needs { ui.WindowHost, Screen, std.sys.Stdio, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Process, Room } {
     let sh = ui.Window.open(1240.0, 800.0, "marrow", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -124,7 +124,7 @@ priv fn desk_on(mut d: Desk, move msg: marrow.view.Msg, move cmds: ui.Cmds<marro
 }
 
 pub fn main() -> u8 {
-    provide { std.os.Libc, std.tasks.PoolTasks, std.sys.Host, ui.WindowHost, Screen } {
+    provide { std.os.Libc, std.tasks.PoolTasks, std.sys.Host, ui.WindowHost, Screen, Room } {
         let args = std.os.args()
         let has = args.len() > 0
         if has && (args[0] == "--help" || args[0] == "-h") { out(HELP); return 0 }

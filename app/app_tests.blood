@@ -30,7 +30,7 @@ priv fn shop() needs { std.sys.Fs, std.sys.Clock.TestControl } fails { std.sys.I
 priv fn note_of(lib: marrow.Library, file: str) -> Option<u64> { lib.notes.find_index { n => n.file == file } }
 
 test "scan reads notes, folders of notes, sessions and helpers" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         shop()?
         put("$ROOT/$SHOP/memory/deep/more.md", "deeper")?
         put("$ROOT/$SHOP/memory/skip.txt", "not a note")?
@@ -48,7 +48,7 @@ test "scan reads notes, folders of notes, sessions and helpers" {
 }
 
 test "a project is named after its folder on disk, and hidden when that is gone" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         for d in ["/h/work/game-maker/Pel.six", "/h/work/one/api", "/h/work/two/api", "/h/Documents/a"] { std.sys.Fs.make_dir_all(d)? }
         // macOS guards Documents, so the last one can't be told.
         for f in ["-h-work-game-maker-pel-six", "-h-work-game-maker-gone", "-h-work-one-api", "-h-work-two-api", "-h-Documents-lost"] { put("$ROOT/$f/memory/MEMORY.md", "")? }
@@ -68,14 +68,14 @@ test "a project is named after its folder on disk, and hidden when that is gone"
 }
 
 test "an empty home has no notes, and settings fall back" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         let lib = scan(at())
         assert lib.notes.len() == 0 && lib.projects.len() == 0 && lib.keep_days == 30
     }
 }
 
 test "the history outlives logs and notes" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         shop()?
         put("$ROOT/$SHOP/s1.jsonl", "${said("user", words("secret question"), 1)}${said("assistant", opens("pnpm.md"), 2)}${said("assistant", words("secret answer"), 3)}")?
         save(scan(at()), at())?
@@ -100,7 +100,7 @@ test "paths from the watcher" {
 }
 
 test "a log that grows is heard once, and its answer when it comes" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         shop()?
         let log = "$ROOT/$SHOP/s1.jsonl"
         let lib = scan(at())
@@ -133,7 +133,7 @@ test "a log that grows is heard once, and its answer when it comes" {
 }
 
 test "notes that are written and deleted are heard" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         shop()?
         let lib = scan(at())
         let ear = Ear.new(at())
@@ -157,7 +157,7 @@ test "notes that are written and deleted are heard" {
 }
 
 test "changes go from the copies to the notes, and back" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         shop()?
         let dir = "$ROOT/$SHOP/memory"
         put("$dir/twin.md", "twin")?
@@ -190,7 +190,7 @@ test "changes go from the copies to the notes, and back" {
 }
 
 test "a change that can't be written takes back the others of its project" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         put("$ROOT/$SHOP/memory/a.md", "one")?
         put("$ROOT/$SHOP/memory/z.md", "last")?
         put("$ROOT/-h-two/memory/b.md", "one")?
@@ -211,7 +211,7 @@ test "Claude may read a project, but not the whole home folder" {
 }
 
 test "a proof has to be where Claude says it is" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         put("/h/work/shop/package.json", "{\"packageManager\":\"pnpm@9\"}")?
         put("/h/secret.txt", "pnpm@9")?
         let t = marrow.Test { question: "add zod", right: "pnpm", file: "/h/work/shop/package.json", quote: "pnpm@9" }
@@ -243,7 +243,7 @@ test "a proof has to be where Claude says it is" {
 }
 
 test "a held fix that can't be written is kept" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         put("$ROOT/$SHOP/memory/a.md", "mine")?
         hold("/h/.marrow/held/7", [marrow.Change { id: "$SHOP/memory/a.md", old: "one", new: "two" }])?
         let back = let_go(at(), 7)
@@ -253,7 +253,7 @@ test "a held fix that can't be written is kept" {
 }
 
 test "when every note goes the index is emptied, and the test still has a room" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         shop()?
         let ids = notes_below(ROOT, SHOP, "")
         lay_out(at(), "/w", [SHOP])?
@@ -268,7 +268,7 @@ test "when every note goes the index is emptied, and the test still has a room" 
 }
 
 test "two folders that are spelled the same: a log says which, or nothing does" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         for d in ["/h/work/shop/api", "/h/work/shop-api"] { std.sys.Fs.make_dir_all(d)? }
         put("$ROOT/-h-work-shop-api/memory/MEMORY.md", "")?
         let lib = scan(at())
@@ -282,7 +282,7 @@ test "two folders that are spelled the same: a log says which, or nothing does" 
 }
 
 test "copies that a crash left behind go, those at work stay" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         for d in ["1798000000001", "1798090000000", "mine"] { put("/h/.marrow/work/$d/new/a.md", "x")? }
         sweep(at(), 1_798_100_000)
         assert [e.name.clone() for e in listed("/h/.marrow/work")] == ["1798090000000", "mine"]
