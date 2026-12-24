@@ -68,7 +68,7 @@ import { icons, fromApp, letters } from './hemoji/icons.js'
 import { svg, pixels } from './hemoji/print.js'
 
 const all = [...icons, ...fromApp(cuts)], $ = s => document.querySelector(s)
-const KINDS = { meme: 'Memes', famous: 'Famous emoji', blood: 'Blood and bones', work: 'Work', marrow: 'From the app' }
+const KINDS = { meme: 'Memes', famous: 'Famous', funny: 'Funny', common: 'Everyday', blood: 'Blood', work: 'Work', marrow: 'App' }
 const FRAMES = 25, still = matchMedia('(prefers-reduced-motion: reduce)')
 
 // Every canvas on show is printed 12.5 times a second, from frames kept once made.
