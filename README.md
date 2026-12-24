@@ -79,7 +79,9 @@ On one Mac with 17 GB of logs, the first start took about 10 seconds and 1.1 GB 
 
 Run `blood test` for the tests. They use an in-memory file system and never touch your notes.
 
-## Credits
+## License and credits
+
+marrow is under the [MIT license](LICENSE).
 
 The look follows [blood-lang.org](https://blood-lang.org). The halftone drops follow `site/Beat.blood`, and `page/ui` is a changed copy of the browser host, both from [Blood](https://github.com/anomalyco/blood) ([MIT](page/ui/LICENSE)). The type is [OpenMono](page/fonts/OpenMono-OFL.txt), and the wordmark is cut from [Anton](page/fonts/anton-OFL.txt), both under the SIL Open Font License.
 
