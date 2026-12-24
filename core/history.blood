@@ -1,0 +1,53 @@
+/// The history file. Claude Code deletes logs after 30 days, so marrow keeps its own record of
+/// when each note was used. It holds times, session ids and file names, never your words.
+namespace marrow
+
+/// One line a time: `at<TAB>act<TAB>session<TAB>id`, plus `at<TAB>seen<TAB>-<TAB>id` for the
+/// last time a note was on disk, and `at<TAB>name<TAB>name<TAB>folder` for the name of a project.
+pub struct History { pub events: Vec<Hit>, pub seen: Vec<(str, i64)>, pub called: Vec<(str, str)> }
+
+priv fn act_name(a: Act) -> str {
+    match a { .Loaded => "loaded", .Read => "read", .Recalled => "recalled", .Saved => "saved", .Deleted => "deleted" }
+}
+
+priv fn act_from(s: str) -> Option<Act> {
+    for a in [Act.Loaded, Act.Read, Act.Recalled, Act.Saved, Act.Deleted] { if act_name(a) == s { return .Some(a) } }
+    .None
+}
+
+pub fn read_history(text: str) -> History {
+    let h = History { events: [], seen: [], called: [] }
+    for line in std.text.split_views(text, "\n") {
+        let cols = [c.to_owned() for c in std.text.split_views(line.to_owned(), "\t")]
+        if cols.len() != 4 { continue }
+        let at = std.text.parse_i64(cols[0]) ?? continue
+        if cols[1] == "seen" { h.seen.push((cols[3].clone(), at)); continue }
+        if cols[1] == "name" { h.called.push((cols[3].clone(), cols[2].clone())); continue }
+        let act = act_from(cols[1]) ?? continue
+        h.events.push(Hit { id: cols[3].clone(), event: Event { at, act, session: cols[2].clone() } })
+    }
+    h
+}
+
+pub fn write_history(lib: Library) -> str {
+    let out = ""
+    for p in lib.projects { if p.called.len() > 0 { out.push("${lib.now}\tname\t${p.called}\t${p.folder}\n") } }
+    for n in lib.notes {
+        for e in n.events { out.push("${e.at}\t${act_name(e.act)}\t${e.session}\t${n.id}\n") }
+        let seen = if n.advice is .Gone { n.changed } else { lib.now }
+        out.push("$seen\tseen\t-\t${n.id}\n")
+    }
+    out
+}
+
+/// Adds an event once, with the words if any copy of it has them.
+pub fn Note.add(mut n: Note, move e: Event) {
+    for i in 0..n.events.len() {
+        if n.events[i].at == e.at && n.events[i].act == e.act && n.events[i].session == e.session {
+            // While Claude works, the answer comes after the read.
+            if e.asked.len() + e.answer.len() > n.events[i].asked.len() + n.events[i].answer.len() { n.events[i] = move e }
+            return
+        }
+    }
+    n.events.push(move e)
+}

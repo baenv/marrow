@@ -1,0 +1,140 @@
+/// marrow: what Claude Code remembers, how often it reads each note, and what needs care.
+namespace marrow
+
+pub const DAY: i64 = 86400
+/// The part of MEMORY.md that Claude Code loads when a session starts.
+pub const INDEX_LINES: u64 = 200
+pub const INDEX_BYTES: u64 = 25000
+/// The usage grid: eight steps of four days, just past the 30 days that logs are kept for.
+pub const STEPS: u64 = 8
+pub const STEP_DAYS: i64 = 4
+
+/// The four kinds of note Claude Code writes, the index that lists them, and anything else.
+@derive(Copy, Eq, Show) pub enum Kind { User, Feedback, Project, Reference, Index, Other }
+
+/// What happened to a note. `Loaded` is the index at the start of a session, `Recalled` is
+/// Claude Code adding the note to a message by itself, and `Read` is Claude opening the file.
+@derive(Copy, Eq, Show) pub enum Act { Loaded, Read, Recalled, Saved, Deleted }
+
+@derive(Copy, Eq, Show) pub enum Advice { Keep, Fix, Review, Gone }
+
+@derive(Eq) pub struct Event {
+    pub at: i64
+    pub act: Act
+    pub session: str
+    /// Your message before it and Claude's words after it. Never saved to the history file.
+    pub asked: str = ""
+    pub answer: str = ""
+}
+
+pub struct Note {
+    pub project: u64
+    /// `folder/memory/file.md` below `projects/`, which names the note in the history file.
+    pub id: str
+    pub file: str
+    pub title: str
+    pub about: str = ""
+    pub kind: Kind = .Other
+    pub body: str = ""
+    pub bytes: u64 = 0
+    pub lines: u64 = 0
+    pub changed: i64 = 0
+    pub events: Vec<Event>
+    pub advice: Advice = .Keep
+    pub why: str = ""
+    /// Whether the part of MEMORY.md that Claude loads names this note.
+    pub listed: bool = true
+}
+
+pub struct Project {
+    pub folder: str
+    pub name: str
+    /// The folder a session ran in, from a log or from the history. Empty when neither says.
+    pub called: str = ""
+    pub sessions: u64 = 0
+}
+
+pub struct Library {
+    pub projects: Vec<Project>
+    pub notes: Vec<Note>
+    pub now: i64
+    /// Seconds to add to UTC for the dates on screen.
+    pub offset: i64 = 0
+    /// The oldest moment the logs or the saved history cover, or `now` without either.
+    pub since: i64
+    pub keep_days: u64 = 30
+    pub logs: u64 = 0
+    /// The home folder as Claude Code writes it in folder names: `-Users-b`.
+    pub home: str = ""
+    /// Each log read so far, as `folder/session`, so that reading one again counts it once.
+    pub heard: Vec<str> = []
+}
+
+pub fn Act.is_use(a: Act) -> bool { a is .Read | .Recalled | .Loaded }
+
+pub fn Note.uses(n: Note) -> u64 {
+    let k: u64 = 0
+    for e in n.events { if e.act.is_use() { k += 1 } }
+    k
+}
+
+pub fn Note.last_use(n: Note) -> Option<i64> {
+    let last: Option<i64> = .None
+    for e in n.events { if e.act.is_use() && e.at > (last ?? 0) { last = .Some(e.at) } }
+    last
+}
+
+/// About four bytes to a token. It is a guide to size, not a count.
+pub fn Note.tokens(n: Note) -> u64 {
+    let b = if n.kind is .Index { std.num.min(n.bytes, INDEX_BYTES) } else { n.bytes }
+    (b + 3) / 4
+}
+
+/// The grid step that `at` falls in, or `.None` before the first one.
+pub fn step_of(at: i64, now: i64) -> Option<u64> {
+    if at > now { return .Some(STEPS - 1) }
+    let back = (now - at) / (STEP_DAYS * DAY)
+    if back >= STEPS.to_i64() { .None } else { .Some(STEPS - 1 - back.to_u64()) }
+}
+
+/// Uses and saves in each step.
+pub fn Note.steps(n: Note, now: i64) -> ([u64; 8], [bool; 8]) {
+    let uses: [u64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let saves: [bool; 8] = [false, false, false, false, false, false, false, false]
+    for e in n.events {
+        if step_of(e.at, now) is .Some(i) {
+            if e.act.is_use() { uses[i] += 1 }
+            if e.act is .Saved { saves[i] = true }
+        }
+    }
+    (uses, saves)
+}
+
+const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/// `24 Dec`
+pub fn day(at: i64, offset: i64) -> str {
+    let d = std.time.format_rfc3339(std.time.Timestamp { ns: (at + offset) * 1_000_000_000 })
+    let m = std.text.parse_u64(d[5..7].clone()) ?? 1
+    let n = std.text.parse_u64(d[8..10].clone()) ?? 1
+    "${n} ${MONTHS[std.num.clamp(m, 1, 12) - 1]}"
+}
+
+/// `24 Dec, 09:41`
+pub fn moment(at: i64, offset: i64) -> str {
+    let d = std.time.format_rfc3339(std.time.Timestamp { ns: (at + offset) * 1_000_000_000 })
+    "${day(at, offset)}, ${d[11..16].clone()}"
+}
+
+pub fn ago(at: i64, now: i64) -> str {
+    let s = std.num.max(now - at, 0)
+    if s < 3600 { return "just now" }
+    if s < DAY { return count((s / 3600).to_u64(), "hour", "ago") }
+    count((s / DAY).to_u64(), "day", "ago")
+}
+
+/// `1 day ago`, `3 days ago`
+pub fn count(n: u64, one: str, tail: str) -> str {
+    let s = if n == 1 { "1 $one" } else { "$n ${one}s" }
+    if tail.len() > 0 { "$s $tail" } else { s }
+}

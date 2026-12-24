@@ -1,0 +1,346 @@
+namespace marrow.view
+
+fn window(w: f32) -> (ui.Scene<Msg>, State) {
+    let s = State { lib: sample(1_798_100_000) }
+    (ui.Scene.open<Msg>(4096, w, 700.0), move s)
+}
+
+test "tabs filter, a click opens a note, Escape closes it" {
+    for size in [1180.0f32, 800.0, 390.0] {
+        let (w, s) = window(size)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let grid = ui.key("root").child("main").child("grid").child("rows")
+        w.input_with(mut s, .Activate { id: grid.index(1).child("b") }, draw, on)
+        assert s.open == .Some(1)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        w.input_with(mut s, .Key { key: ui.KeyIn.Escape }, draw, on)
+        assert s.open is .None
+    }
+}
+
+test "every note, tab and project draws" {
+    let (w, s) = window(390.0)
+    let sh = ui.FakeShell {}
+    for i in 0..s.lib.notes.len() {
+        s.open = .Some(i)
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+    s.open = .None
+    for t in TABS {
+        for p in 0..=s.lib.projects.len() {
+            s.tab = t.0; s.project = p
+            w.invalidate()
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        }
+    }
+}
+
+test "an empty computer" {
+    let s = State { lib: marrow.Library.new(1_798_100_000) }
+    let w = ui.Scene.open<Msg>(512, 900.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert empty_words(s).contains("yet")
+}
+
+test "the sample shows each kind of advice" {
+    let lib = sample(1_798_100_000)
+    for a in [marrow.Advice.Keep, marrow.Advice.Fix, marrow.Advice.Review, marrow.Advice.Gone] {
+        let seen = false
+        for n in lib.notes { if n.advice == a { seen = true } }
+        assert seen
+    }
+}
+
+test "the flow counts where each note ended up" {
+    let s = State { lib: sample(1_798_100_000), page: .Flow }
+    let f = s.flow()
+    assert !f.whole && f.more == 0 && f.beat == 0.0
+    // Every note but the two indexes is a vessel, the gone last.
+    assert f.lanes.len() == s.lib.notes.len() - 2
+    assert f.lanes[f.lanes.len() - 1].ever[3]
+    let (read, added, unread, gone): (u64, u64, u64, u64) = (0, 0, 0, 0)
+    for n in s.lib.notes {
+        if n.kind is .Index { continue }
+        for e in n.events { if e.act is .Read { read += 1 }; if e.act is .Recalled { added += 1 } }
+        if n.advice is .Gone { gone += 1 } else if n.uses() == 0 { unread += 1 }
+    }
+    assert f.times[0] == read && f.times[1] == added && f.shown[2] == unread && f.shown[3] == gone
+    assert read > 0 && added > 0 && unread > 0 && gone > 0
+}
+
+test "the replay starts empty, ends where the page is, and stops itself" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.page = .Flow
+    let whole = s.flow()
+    s.replay = .Some(0)
+    assert s.flow().times[0] == 0 && s.flow().loads == 0
+    let before: u64 = 0
+    for f in [0u64, 180, 400, REPLAY, REPLAY + TRAVEL] {
+        s.replay = .Some(f)
+        let now = s.flow()
+        assert now.loads >= before
+        before = now.loads
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+    assert s.flow().times[0] == whole.times[0] && s.flow().loads == whole.loads
+    w.input_with(mut s, .Activate { id: ui.key("root").child("main").child("time").child("play").child("b") }, draw, on)
+    assert s.replay is .None
+}
+
+test "with motion off nothing replays" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.page = .Flow; s.still = true
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Replay, ui.Cmds.new<Msg>())
+    assert s.replay is .None && s.age == REST && !s.moving
+}
+
+test "past the limit a vessel is a project" {
+    let lib = marrow.Library.new(1_798_100_000)
+    for p in 0..40u64 {
+        lib.projects.push(marrow.Project { folder: "p$p", name: "project $p" })
+        for k in 0..3u64 { lib.notes.push(marrow.Note { project: p, id: "p$p", file: "n$k.md", title: "note $k", events: [] }) }
+    }
+    let s = State { lib: move lib, page: .Flow }
+    let f = s.flow()
+    assert f.whole && f.lanes.len() == PROJECTS && f.more == 40 - PROJECTS
+    assert f.lanes[0].notes[2] == 3
+    // One note missing from an index doesn't stop its whole project.
+    s.lib.notes[0].listed = false
+    for l in s.flow().lanes { assert !l.blocked() }
+    for size in [1180.0f32, 800.0, 390.0] {
+        let w = ui.Scene.open<Msg>(4096, size, 700.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+    s.project = 3
+    assert !s.flow().whole && s.flow().lanes.len() == 3
+}
+
+test "a steep vessel stays under the canvas limit" {
+    for r in [Run { x0: 0.0, y0: 0.0, x1: 60.0, y1: 600.0 }, Run { x0: 0.0, y0: 300.0, x1: 400.0, y1: 310.0 }] {
+        let cut = r.cut(7.2)
+        let rows = (2.0 * reach(7.2, r.slope(30.0)) / SCREEN).to_u64() + 1
+        assert cut >= 1 && cut * rows <= 256
+    }
+}
+
+test "text breaks after spaces, and inside a long word" {
+    let lines = wrap("one two three", 8)
+    assert lines.len() == 2 && lines[0] == "one two" && lines[1] == "three"
+    let long = wrap("abcdefghij", 4)
+    assert long.len() == 3 && long[0] == "abcd" && long[2] == "ij"
+    assert cells("né…") == 3 && caps("Read me") == "READ ME"
+    assert caps("Dự án zoo") == "Dự áN ZOO"
+    assert fold("ĐẶT Hàng") == "ĐẶt hàng"
+}
+
+test "the flow keeps beating until you leave it" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    let _ = on(mut s, .Go(.Flow), ui.Cmds.new<Msg>())
+    for i in 0..BLOOM + JOURNEY * 2 {
+        let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
+        if i % 7 == 0 { w.invalidate(); let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw) }
+    }
+    assert s.moving && s.tick == BLOOM + JOURNEY * 2
+    let _ = on(mut s, .Go(.Notes), ui.Cmds.new<Msg>())
+    for _ in 0..REST + 1 { let _ = on(mut s, .Frame, ui.Cmds.new<Msg>()) }
+    assert !s.moving
+}
+
+test "busier notes never beat slower" {
+    for k in 1..40u64 { assert pace(k + 1) <= pace(k) && pace(k) > 0 }
+    assert pace(20) < pace(1)
+}
+
+test "typing narrows every page, and Escape brings the notes back" {
+    for size in [1180.0f32, 390.0] {
+        let (w, s) = window(size)
+        let sh = ui.FakeShell {}
+        let all = s.count(.All)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 'f' }, mods: ui.Mods { cmd: true } }, draw, on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let keys: Vec<u32> = ['g', 'r', 'a', 'f']
+        for c in keys { w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: c } }, draw, on) }
+        assert s.find == "graf"
+        // Only the text of one note says Grafana. The index names it too, and stays out of the way.
+        assert s.count(.All) == 1 && all > 1
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        s.page = .Flow
+        assert s.flow().lanes.len() == 1 && s.flow().loads > 0
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        w.input_with(mut s, .Key { key: ui.KeyIn.Escape }, draw, on)
+        assert s.find == "" && s.count(.All) == all
+    }
+}
+
+fn found(mut s: State, q: str) -> u64 {
+    let _ = on(mut s, .Find(q.clone()), ui.Cmds.new<Msg>())
+    s.count(.All)
+}
+
+test "a search needs every word, in any case and order" {
+    let (w, s) = window(1180.0)
+    assert found(mut s, "PNPM lockfile") == 1 && found(mut s, "lockfile pnpm") == 1
+    assert found(mut s, "pnpm grafana") == 0
+    assert empty_words(s).contains("pnpm grafana")
+    let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, draw)
+    assert found(mut s, "  ") == s.lib.notes.len() - 1
+    let _ = on(mut s, .Kind(.Some(.User)), ui.Cmds.new<Msg>())
+    assert s.count(.All) == 2
+}
+
+fn one(src: str, terms: Vec<str>) -> Strip {
+    let all = strips(src, terms, 900.0, 12.5)
+    assert all.len() == 1
+    all.remove(0) ?? plain("", [])
+}
+
+fn page(src: str, w: f32) -> str { std.text.join([l.text.clone() for l in strips(src, [], w, 12.5)], "\n") }
+
+test "marks become tones, and found words are marked" {
+    let r = one("**Why:** run `pnpm add` and [[use pnpm]], 2 ** 3", ["pnpm"])
+    assert r.text == "Why: run pnpm add and use pnpm, 2 ** 3" && r.text.len() == r.tone.len()
+    assert r.tone[0] == STRONG && r.tone[5] == 0 && r.tone[9] == CODE | HIT && r.tone[14] == CODE && r.tone[26] == LINK | HIT
+    assert one("- [Use pnpm](use_pnpm.md): never npm", []).text == "- Use pnpm: never npm"
+    assert one("a [ b ](", []).text == "a [ b ]("
+    let head = one("## How", [])
+    assert head.text == "How" && head.tone[0] == STRONG
+    assert one("#tag", []).text == "#tag" && one("tiếng Việt", []).text == "tiếng Việt"
+    assert one("an *odd* `[[case]]`", []).text == "an odd [[case]]"
+}
+
+test "lists, quotes and code keep their shape in a narrow column" {
+    // 30 letters across.
+    let w = 30.0 * 12.5 * EM + 0.1
+    assert page("- one two three four five six seven\n- b\n  - c", w) == "- one two three four five six\n  seven\n- b\n  - c"
+    assert page("9. nine\n10. ten\n\n- [x] done\n- [ ] not yet", w) == "9. nine\n10. ten\n\n- [x] done\n- [ ] not yet"
+    assert page("a\nb\n\n> said\n> twice\n\n---", w) == "a\nb\n\n│ said\n│ twice\n\n${std.text.repeat("─", 24)}"
+    let code = strips("```sh\npnpm add zod\n\nls\n```", [], w, 12.5)
+    assert code.len() == 3
+    for l in code { assert cells(l.text) == 12 && l.tone.all { x => x == CODE } }
+    assert page("|a|b|\n|-|-|\n|one|`x`|", w) == "a    b\n${std.text.repeat("─", 6)}\none  x"
+    assert page("|name|what it is for|\n|-|-|\n|one|a long cell that needs room|", w) == "name, what it is for\none, a long cell that needs\nroom"
+    assert page("- ", w) == "- " && page("", w) == "" && page("<b>\nraw\n</b>", w) == "<b>\nraw\n</b>"
+}
+
+test "every line stays inside its column" {
+    let src = "# A long heading that has to wrap\n\n1. one two three four five six\n   > quoted words inside a list, with [[a link to a note]] in it\n   - deeper and deeper words here\n\n```\na very long line of code that cannot fit at all\n```\n\n|a|b|\n|-|-|\n|one two three four|five six seven eight nine|"
+    for cols in 12..60u64 {
+        for l in strips(src, ["quoted"], cols.to_f32() * 12.5 * EM + 0.1, 12.5) {
+            assert cells(l.text) <= cols && l.text.len() == l.tone.len()
+            for k in l.links { assert k.from < k.to && k.to <= l.text.len() }
+        }
+    }
+}
+
+test "a word may leave letters out, but not wander" {
+    let (_, s) = window(1180.0)
+    assert found(mut s, "dshbrd") == 1 && found(mut s, "usepnpm") == 1
+    // Letters scattered over a sentence are not a match.
+    assert found(mut s, "rtls") == 0 && found(mut s, "zzzz") == 0
+    let r = plain("dashboards", ["dshbrd"])
+    assert r.tone[0] == HIT && r.tone[1] == 0 && r.tone[2] == HIT
+    // Any script, in any case.
+    let viet = plain("Đặt Hàng", ["đặt", "HÀNG"])
+    assert viet.tone[0] == HIT && viet.tone[viet.tone.len() - 1] == HIT
+}
+
+test "notes named like the search come before notes that only mention it" {
+    let s = State { lib: sample(1_798_100_000) }
+    let _ = on(mut s, .Find("pnpm"), ui.Cmds.new<Msg>())
+    for i in 0..s.lib.notes.len() { if s.lib.notes[i].file == "use_pnpm.md" { assert s.ranked(i, 0) } else { assert !s.ranked(i, 0) } }
+}
+
+test "a match outside the title is quoted under it" {
+    let s = State { lib: sample(1_798_100_000) }
+    for n in s.lib.notes {
+        if n.file != "dashboards.md" { continue }
+        let words = snippet(n, ["grafana"], 24)
+        assert words.contains("Grafana") && cells(words) <= 24
+        assert snippet(n, ["dash"], 24) == ""
+    }
+}
+
+test "the verdict stresses its first sentence and names files as code" {
+    assert stress("Too long. Trim it.") == "**Too long.** Trim it."
+    assert stress("MEMORY.md doesn't list it.") == "**[MEMORY.md](MEMORY.md) doesn't list it.**"
+    assert stress("It says nearly the same as x.md. One is enough.") == "**It says nearly the same as [x.md](x.md).** One is enough."
+    assert strips(stress(""), [], 340.0, 12.5).len() == 0
+}
+
+test "the panel unfolds, and folds again for the next note" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    for i in 0..s.lib.notes.len() {
+        let _ = on(mut s, .Open(i), ui.Cmds.new<Msg>())
+        assert !s.whole && !s.log
+        let _ = on(mut s, .Whole, ui.Cmds.new<Msg>())
+        let _ = on(mut s, .Log, ui.Cmds.new<Msg>())
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+}
+
+test "on a phone the fates stand apart, in order, inside the drawing" {
+    let s = State { lib: sample(1_798_100_000), page: .Flow }
+    let f = s.flow()
+    let y = f.level(300.0, 30.0, 520.0)
+    let last: f32 = 0.0 - FATE
+    for k in 0..4u64 {
+        if !f.ever[k] { continue }
+        assert y[k] - last >= FATE - 0.01 && y[k] <= 520.0 - FATE * 0.5 + 0.01
+        last = y[k]
+    }
+}
+
+test "links open the notes they name" {
+    let s = State { lib: sample(1_798_100_000) }
+    for n in s.lib.notes {
+        if n.file != "MEMORY.md" || n.project != 0 { continue }
+        let lines = strips(n.body, [], 340.0, 12.5)
+        s.wire(mut lines, 0)
+        assert s.lib.notes[lines[0].links[0].to_note ?? 999].file == "use_pnpm.md"
+    }
+    let gone = strips("see [[nowhere]]", [], 340.0, 12.5)
+    s.wire(mut gone, 0)
+    assert gone[0].links[0].to_note is .None
+}
+
+test "a fate in Flow lists exactly the notes it counts" {
+    let s = State { lib: sample(1_798_100_000), page: .Flow }
+    let f = s.flow()
+    let _ = on(mut s, .Via(.Read), ui.Cmds.new<Msg>())
+    assert s.page is .Notes && s.count(.Used) == f.shown[0]
+    let _ = on(mut s, .Via(.Recalled), ui.Cmds.new<Msg>())
+    assert s.count(.Used) == f.shown[1]
+    let _ = on(mut s, .Show(.Used), ui.Cmds.new<Msg>())
+    assert s.count(.Used) > f.shown[0]
+}
+
+test "the index filter doesn't follow you into Flow, and loads count only the projects shown" {
+    let s = State { lib: sample(1_798_100_000) }
+    let all = s.flow().loads
+    let _ = on(mut s, .Kind(.Some(.Index)), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .Go(.Flow), ui.Cmds.new<Msg>())
+    assert s.kind is .None && s.flow().loads == all
+    let _ = on(mut s, .Kind(.Some(.Feedback)), ui.Cmds.new<Msg>())
+    assert s.flow().loads == 38 && all == 47
+}
+
+test "a date fits over the steps at every width" {
+    for i in 0..100u64 {
+        let c = cols(320.0 + i.to_f32() * 10.0)
+        let step = c.steps / 8.0
+        assert (if step < 50.0 { step * 2.0 } else { step }) >= cells("24 Nov").to_f32() * 12.0 * EM
+    }
+}

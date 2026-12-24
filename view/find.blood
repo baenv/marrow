@@ -1,0 +1,220 @@
+/// Finding notes, and the type that marks what was found.
+namespace marrow.view
+
+/// The words in the search box. A note has to hold every one of them.
+fn State.terms(s: State) -> Vec<str> { [t.to_owned() for t in std.text.split_views(s.find, " ") if t.len() > 0] }
+
+/// Where a word stands in a text, as byte ranges, and whether letters were skipped to find it.
+struct Hit { spots: Vec<(u64, u64)>, loose: bool }
+
+/// Finds `term` in any case. With `loose`, a word may leave letters out: `dshbrd` finds `dashboards`.
+fn seek(mut m: fuzzy.Matcher, term: str, text: str, loose: bool) -> Option<Hit> {
+    let spots: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    while from < text.len() {
+        let i = from + (fuzzy.exact_at(term, text[from..text.len()], .Insensitive) ?? break)
+        // The other case of a letter can be longer or shorter, so count letters.
+        let to = i
+        for _ in 0..cells(term) { to = after(text, to) }
+        spots.push((i, to))
+        from = to
+    }
+    if spots.len() > 0 { return .Some(Hit { spots: move spots, loose: false }) }
+    let k = cells(term)
+    if !loose || k < 4 { return .None }
+    let at = m.match_indices(term, text)?.positions
+    let (first, last) = (at[0], at[at.len() - 1])
+    // Letters far apart, or from the middle of a word, are chance.
+    if first > 0 && wordy(text.byte(first - 1)) { return .None }
+    if cells(text[first..last].clone()) + 1 > k + k / 2 { return .None }
+    for i in at { if (text.byte(i) & 0xC0) != 0x80 { spots.push((i, after(text, i))) } }
+    .Some(Hit { spots: move spots, loose: true })
+}
+
+/// Where the letter after the one at `i` starts.
+priv fn after(s: str, i: u64) -> u64 {
+    let k = std.num.min(i + 1, s.len())
+    while k < s.len() && (s.byte(k) & 0xC0) == 0x80 { k += 1 }
+    k
+}
+
+priv fn wordy(b: u8) -> bool { b >= 0x80 || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// How well a note answers a word: 3 its name has it, 2 its name nearly has it, 1 the rest of it does, 0 not at all.
+priv fn rate(mut m: fuzzy.Matcher, n: marrow.Note, project: str, term: str) -> u8 {
+    let name = "${n.title} ${n.file}"
+    if seek(mut m, term, name, true) is .Some(h) { return if h.loose { 2 } else { 3 } }
+    if seek(mut m, term, project, true) is .Some(_) { return 1 }
+    // The index names every note, so its text would match every search.
+    if n.kind is .Index { return 0 }
+    if seek(mut m, term, n.about, true) is .Some(_) { return 1 }
+    if fuzzy.exact_at(term, n.body, .Insensitive) is .Some(_) { 1 } else { 0 }
+}
+
+/// Works out which notes the search leaves, and how well. Drawing only reads the answer.
+fn State.sift(mut s: State) {
+    s.found = []
+    let terms = s.terms()
+    if terms.len() == 0 { return }
+    let m = fuzzy.Matcher.new(.Insensitive)
+    for n in s.lib.notes {
+        let worst: u8 = 3
+        for t in terms { if worst > 0 { worst = std.num.min(worst, rate(mut m, n, s.lib.projects[n.project].name, t)) } }
+        s.found.push(worst)
+    }
+}
+
+/// Whether the search leaves note `i`.
+priv fn State.said(s: State, i: u64) -> bool { s.found.len() == 0 || s.found[i] > 0 }
+
+/// How many turns the list takes: one, or one for each grade of answer.
+fn State.ranks(s: State) -> u64 { if s.found.len() == 0 { 1 } else { 3 } }
+
+/// Whether note `i` is drawn on turn `k`: the best answers come first.
+fn State.ranked(s: State, i: u64, k: u64) -> bool { s.found.len() == 0 || s.found[i].to_u64() + k == 3 }
+
+/// Whether note `i` passes the search and the kind.
+fn State.passes(s: State, i: u64) -> bool {
+    s.said(i) && (if s.kind is .Some(k) { shape_of(k) == shape_of(s.lib.notes[i].kind) } else { true })
+}
+
+/// `passes`, in the chosen project.
+fn State.holds(s: State, i: u64) -> bool { (s.project == 0 || s.lib.notes[i].project + 1 == s.project) && s.passes(i) }
+
+/// Whether the list shows note `i` under tab `t`.
+fn State.lists(s: State, t: Tab, i: u64) -> bool {
+    s.holds(i) && s.fits(t, i)
+}
+
+/// Whether note `i` belongs under tab `t`, whatever the project, the search and the kind.
+priv fn State.fits(s: State, t: Tab, i: u64) -> bool {
+    let via = s.via ?? return t.has(s.lib.notes[i])
+    if !(t is .Used) { return t.has(s.lib.notes[i]) }
+    // What Flow counted: deleted notes too, and never the index.
+    if s.lib.notes[i].kind is .Index { return false }
+    for e in s.lib.notes[i].events { if e.act == via { return true } }
+    false
+}
+
+/// Whether any note of project `p` is on the page.
+fn State.any(s: State, p: u64) -> bool {
+    if !s.narrowed() { return true }
+    for i in 0..s.lib.notes.len() { if s.lib.notes[i].project == p && s.passes(i) { return true } }
+    false
+}
+
+fn State.narrowed(s: State) -> bool { s.found.len() > 0 || s.kind is .Some(_) }
+
+/// Notes of a kind on this page: in Flow every note, in the list those under the tab.
+priv fn State.of_kind(s: State, k: marrow.Kind) -> u64 {
+    let c: u64 = 0
+    for i in 0..s.lib.notes.len() {
+        let n: view marrow.Note = s.lib.notes[i]
+        if (s.project == 0 || n.project + 1 == s.project) && s.said(i) && shape_of(n.kind) == shape_of(k) && (s.page is .Flow || s.fits(s.tab, i)) { c += 1 }
+    }
+    c
+}
+
+/// The words around the first match, for a note whose title doesn't show why it was found.
+fn snippet(n: marrow.Note, terms: Vec<str>, room: u64) -> str {
+    let m = fuzzy.Matcher.new(.Insensitive)
+    for t in terms {
+        if seek(mut m, t, n.title, true) is .Some(_) { continue }
+        let text = "${n.about}. ${n.body}"
+        for c in ["**", "`"] { text = std.text.replace(text, c, "") }
+        text = std.text.replace(text, "\n", " ")
+        let hit = seek(mut m, t, text, false) ?? (seek(mut m, t, n.about, true) ?? continue)
+        let at = hit.spots[0].0
+        let from = text.floor_char_boundary(if at > room / 3 { at - room / 3 } else { 0 })
+        // Start on a whole word when there is one before the match.
+        if from > 0 {
+            let gap = std.text.find_from(text, " ", from) ?? at
+            if gap < at { from = gap + 1 }
+        }
+        return clip(text[from..text.len()].clone(), room)
+    }
+    ""
+}
+
+/// The search box, and a way out of it.
+fn search(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
+    let busy = s.find.len() > 0
+    // A finger needs a taller box than a pointer.
+    let (h, out): (f32, f32) = if v.width() < 720.0 { (44.0, 44.0) } else { (30.0, 30.0) }
+    v.row("find", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, gap: 2.0 }) { mut v =>
+        let st = v.style(ui.Style {
+            font: ui.Font.sized(12.5, TEXT), color: .Some(if busy { p.text } else { p.dim }), caret_ink: .Some(p.red), corners: .Sharp
+            pad: ui.Insets.xy(10.0, 6.0), bg: .Some(p.wash), border_w: 1.0
+            border: .Some(if busy { p.red } else { p.edge }), hover_border: .Some(p.dim), pressed_border: .Some(p.wash)
+        })
+        let label = if s.bar > 0.0 { "search notes  ⌘F" } else { "search notes" }
+        v.field("q", label, s.find, ui.FieldSpec { w: .Fixed(if busy { w - out - 2.0 } else { w }), h: .Fixed(h), style: st }) { move t => .Find(move t) }
+        if busy {
+            v.stack("x", ui.Box { w: .Fixed(out), h: .Fixed(h) }) { mut v =>
+                let near = v.is_hovered(v.scope_id().child("b"))
+                hit(mut v, "Clear the search", ui.Style { bg: .Some(ui.Color.clear()) }, false, .Find(""))
+                v.row("f", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); word(mut v, "t", "×", 15.0, BOLD, if near { p.text } else { p.red }) }
+            }
+        }
+    }
+}
+
+/// The height of a row of filters.
+fn filters(w: f32) -> f32 { if w < 480.0 { 44.0 } else { 38.0 } }
+
+/// The kinds of note. Each is a filter, and the key to the shapes.
+fn kinds(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
+    let tight = w < 480.0
+    let size: f32 = 12.0
+    let all: [(marrow.Kind, str, str); 5] = [(.User, "about you", "you"), (.Feedback, "corrections", if w < 352.0 { "fixes" } else { "corrections" }), (.Project, "project", "project"), (.Reference, "links", "links"), (.Index, "index", "index")]
+    // No vessel starts from the index: it is the wall in the middle.
+    let shown: u64 = if s.page is .Flow { 4 } else { 5 }
+    let names: Vec<str> = [if tight { all[i].2.clone() } else { all[i].1.clone() } for i in 0..shown]
+    let tails: Vec<str> = ["[${s.of_kind(all[i].0)}]" for i in 0..shown]
+    let (bare, full): (f32, f32) = (0.0, 0.0)
+    for i in 0..shown {
+        bare += cells(names[i]).to_f32() * size * EM + 24.0
+        full += cells(tails[i]).to_f32() * size * EM + 5.0
+    }
+    // The counts give way first when the row is short.
+    let counts = bare + full + 10.0 * shown.to_f32() <= w
+    let gap = std.num.clamp((w - bare - (if counts { full } else { 0.0 })) / (shown - 1).to_f32(), 2.0, 18.0)
+    v.row("kinds", ui.Box { w: .Fixed(w), h: .Fixed(filters(w)), align: .Center, gap }) { mut v =>
+        for i in 0..shown {
+            let k = all[i].0
+            let here = s.kind == .Some(k)
+            let tail = if here { "×" } else if counts { tails[i].clone() } else { "" }
+            let tw = cells(names[i]).to_f32() * size * EM + 24.0 + (if counts { cells(tails[i]).to_f32() * size * EM + 5.0 } else if here { 11.0 } else { 0.0 })
+            v.stack(all[i].1, ui.Box { w: .Fixed(tw), h: .Fill }) { mut v =>
+                let near = v.is_hovered(v.scope_id().child("b"))
+                hit(mut v, if here { "Show every kind" } else { "Show only: ${all[i].1}" }, ui.Style { bg: .Some(ui.Color.clear()) }, here, .Kind(if here { .None } else { .Some(k) }))
+                v.row("f", ui.Box { h: .Fill, align: .Center, gap: 3.0 }) { mut v =>
+                    v.decorative()
+                    let lit = here || near || s.kind is .None
+                    v.stack("i", ui.Box { w: .Fixed(17.0), h: .Fixed(18.0) }) { mut v => drop(mut v, if lit { 3 } else { 1 }, Drop { shape: shape_of(k), lit, near: false, dots: 6.6, pitch: 1.1, w: 17.0, h: 18.0 }, p) }
+                    word(mut v, "t", names[i], size, TEXT, if here { p.red } else if near { p.text } else { p.dim })
+                    if tail.len() > 0 { word(mut v, "k", tail, size, if here { BOLD } else { TEXT }, if here { p.red } else { p.faint }) }
+                }
+                under(mut v, tw, here, near, s, p)
+            }
+        }
+    }
+}
+
+/// The line under a filter: a brush stroke when it's on, a hairline when it isn't.
+fn under(mut v: ui.View<Msg>, w: f32, here: bool, near: bool, s: State, p: Look) {
+    v.col("under", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { bottom: 6.0 } }) { mut v =>
+        v.decorative()
+        if here { brush(mut v, "u", w, s.drawn(), p) } else {
+            v.col("u", ui.Box { w: .Fixed(w), h: .Fixed(5.0), pad: ui.Insets { top: 2.0 } }) { mut v => hline(mut v, "l", if near { p.dim } else { p.line }) }
+        }
+    }
+}
+
+/// The key to the mark under a step.
+fn saved(mut v: ui.View<Msg>, p: Look) {
+    v.row("saved", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+        v.rect("m", ui.Box { w: .Fixed(14.0), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(p.rose) }) })
+        word(mut v, "t", "saved", 12.0, TEXT, p.faint)
+    }
+}

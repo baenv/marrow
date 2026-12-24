@@ -1,0 +1,13 @@
+/// The window as a WebAssembly module over the sample notes, for the web preview.
+Package {
+    name: "marrow.web"
+    version: "0.1.0"
+    entry: "marrow.web.open_surface"
+    deps: [
+        Dep { name: "marrow" }
+        Dep { name: "marrow.view" }
+        Dep { name: "ui", source: .Blood, caps: [], allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.web", source: .Blood, caps: [] }
+    ]
+    ffi: Ffi { symbols: ["open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*"] }
+}

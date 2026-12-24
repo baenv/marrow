@@ -1,0 +1,620 @@
+/// The flow: every note is a vessel from where it was saved, through MEMORY.md, to what became of it.
+namespace marrow.view
+
+/// Past this many notes a vessel is a project, and a click opens it.
+const LANES: u64 = 24
+/// A project splits between fates, so fewer of them fit before the vessels run together.
+const PROJECTS: u64 = 14
+const SCREEN: f32 = 3.0
+/// The replay runs through the grid's 32 days in this many frames; a drop takes `TRAVEL` to arrive.
+const REPLAY: u64 = 720
+const TRAVEL: u64 = 54
+/// At rest the page has a pulse: frames in a heartbeat, on the way from a note to its end, and to grow in.
+const BEAT: u64 = 66
+const JOURNEY: u64 = 132
+const BLOOM: u64 = 72
+const GLOW: u64 = 16
+
+@derive(Copy, Eq) enum Fate { Opened, Added, Unread, Gone }
+const FATES: [Fate; 4] = [Fate.Opened, Fate.Added, Fate.Unread, Fate.Gone]
+
+fn Fate.word(f: Fate, tight: bool) -> str {
+    match f {
+        .Opened => if tight { "Claude read" } else { "opened by Claude" }
+        .Added => if tight { "auto-added" } else { "added for Claude" }
+        .Unread => "never read"
+        .Gone => "gone"
+    }
+}
+
+/// One vessel. `times` and `notes` are counted per fate, up to the moment on screen.
+struct Lane { name: str, msg: Msg, kind: marrow.Kind, project: u64, note: Option<u64>, listed: bool, uses: u64, times: [u64; 4], notes: [u64; 4], ever: [bool; 4] }
+
+/// Everything the drawing needs, worked out from the library once a frame.
+struct Flow { lanes: Vec<Lane>, more: u64, loads: u64, beat: f32, shown: [u64; 4], times: [u64; 4], ever: [bool; 4], whole: bool, both: u64 }
+
+/// The moment `frame` of the replay stands for.
+fn State.clock(s: State) -> i64 {
+    let span = marrow.STEPS.to_i64() * marrow.STEP_DAYS * marrow.DAY
+    if s.replay is .Some(f) { s.lib.now - span + span * std.num.min(f, REPLAY).to_i64() / REPLAY.to_i64() } else { s.lib.now }
+}
+
+/// Whether the note Claude just used runs in lane `l`.
+priv fn State.rode(s: State, q: Fresh, l: Lane) -> bool {
+    let j = s.lib.notes.find_index { m => m.id == q.id } ?? return false
+    s.lib.notes[j].project == l.project && s.holds(j) && (l.note is .None || l.note == .Some(j))
+}
+
+/// How many frames ago `at` was in the replay.
+priv fn State.frames_since(s: State, at: i64) -> Option<u64> {
+    let f = s.replay ?? return .None
+    let span = marrow.STEPS.to_i64() * marrow.STEP_DAYS * marrow.DAY
+    let from = s.lib.now - span
+    if at < from { return .None }
+    let born = ((at - from) * REPLAY.to_i64() / span).to_u64()
+    if born > f { .None } else { .Some(f - born) }
+}
+
+/// When a note that is gone was deleted, or last seen.
+priv fn went(n: marrow.Note) -> i64 {
+    for e in n.events { if e.act is .Deleted { return e.at } }
+    n.changed
+}
+
+priv fn fate_of(e: marrow.Act) -> Option<u64> { match e { .Read => .Some(0), .Recalled => .Some(1), _ => .None } }
+
+fn State.flow(s: State) -> Flow {
+    let clock = s.clock()
+    let here: u64 = 0
+    for i in 0..s.lib.notes.len() { if s.holds(i) && !(s.lib.notes[i].kind is .Index) { here += 1 } }
+    let whole = s.project == 0 && here > LANES
+    let f = Flow { lanes: [], more: 0, loads: 0, beat: 0.0, shown: [0, 0, 0, 0], times: [0, 0, 0, 0], ever: [false, false, false, false], whole, both: 0 }
+    let last: Option<u64> = .None
+    for i in 0..s.lib.notes.len() {
+        let n: view marrow.Note = s.lib.notes[i]
+        if s.project != 0 && n.project + 1 != s.project { continue }
+        if n.kind is .Index {
+            if !s.any(n.project) { continue }
+            for e in n.events {
+                if !(e.act is .Loaded) || e.at > clock { continue }
+                f.loads += 1
+                if s.frames_since(e.at) is .Some(k) { f.beat = std.num.max(f.beat, std.f32.exp(0.0 - k.to_f32() / 9.0)) }
+            }
+            continue
+        }
+        if !s.holds(i) { continue }
+        let times: [u64; 4] = [0, 0, 0, 0]
+        let ever: [bool; 4] = [false, false, false, false]
+        for e in n.events {
+            if fate_of(e.act) is .Some(k) { ever[k] = true; if e.at <= clock { times[k] += 1 } }
+        }
+        let gone = n.advice is .Gone
+        // In the replay a note is gone from the day it went.
+        if gone { ever[3] = true; if went(n) <= clock { times[3] = 1 } }
+        if times[0] > 0 && times[1] > 0 { f.both += 1 }
+        if n.uses() == 0 && !gone { ever[2] = true }
+        let notes: [u64; 4] = [0, 0, 0, 0]
+        for k in 0..4u64 { if ever[k] { notes[k] = 1; f.ever[k] = true; f.times[k] += times[k]; if times[k] > 0 || k == 2 { f.shown[k] += 1 } } }
+        if whole && last == .Some(n.project) {
+            let at = f.lanes.len() - 1
+            f.lanes[at].uses += n.uses()
+            for k in 0..4u64 { f.lanes[at].times[k] += times[k]; f.lanes[at].notes[k] += notes[k]; f.lanes[at].ever[k] = f.lanes[at].ever[k] || ever[k] }
+            continue
+        }
+        last = .Some(n.project)
+        let (name, msg, note) = if whole { (s.lib.projects[n.project].name.clone(), Msg.Project(n.project + 1), Option<u64>.None) } else { (n.title.clone(), Msg.Open(i), Option<u64>.Some(i)) }
+        f.lanes.push(Lane { name, msg, kind: n.kind, project: n.project, note, listed: whole || n.listed, uses: n.uses(), times, notes, ever })
+    }
+    f.lanes.sort_by({ (a: Lane, b: Lane) -> Ordering => heft(b).cmp(heft(a)) })
+    let most = if whole { PROJECTS } else { LANES }
+    if f.lanes.len() > most { f.more = f.lanes.len() - most; f.lanes.truncate(most) }
+    f
+}
+
+/// Vessels in the order of the fates they end in, so few cross; the busiest first.
+priv fn heft(l: Lane) -> u64 {
+    if l.note is .None { return l.uses }
+    let place: u64 = if l.ever[3] { 0 } else if !l.listed { 1 } else if l.ever[0] { 4 } else if l.ever[1] { 3 } else { 2 }
+    place * 1_000_000 + l.uses
+}
+
+/// Where a vessel runs: from its name to the index, and from the index to a fate.
+@derive(Copy) struct Run { x0: f32, y0: f32, x1: f32, y1: f32 }
+
+fn Run.y(r: Run, x: f32) -> f32 { r.y0 + (r.y1 - r.y0) * ease((x - r.x0) / (r.x1 - r.x0)) }
+
+@derive(Copy, Eq) enum Blood { Fresh, Dry, Lit }
+
+/// How far the vessel falls in one step to the right.
+fn Run.slope(r: Run, x: f32) -> f32 {
+    let t = ui.clamp01((x - r.x0) / (r.x1 - r.x0))
+    6.0 * t * (1.0 - t) * (r.y1 - r.y0) / (r.x1 - r.x0)
+}
+
+/// Half the height of a vessel's cut at a slope: a steep one is taller, so it stays as thick.
+priv fn reach(thick: f32, slope: f32) -> f32 { thick * std.f32.sqrt(1.0 + slope * slope) }
+
+/// Columns that fit in one canvas without passing `CTX_STROKES`.
+fn Run.cut(r: Run, thick: f32) -> u64 {
+    let rows = (2.0 * reach(thick, r.slope((r.x0 + r.x1) * 0.5)) / SCREEN).to_u64() + 2
+    std.num.clamp(250 / rows, 1, 48)
+}
+
+/// Frames between two pulses down a vessel. Busy notes pump more often. `uses` is 1 to 15 here:
+/// big libraries are scaled down to it.
+fn pace(uses: u64) -> u64 {
+    // TODO(human): choose how use becomes pulse. Keep to `BEAT / 2` or whole beats, so pulses meet the heart.
+    if uses >= 10 { BEAT / 2 } else if uses >= 4 { BEAT } else if uses >= 2 { BEAT * 2 } else { BEAT * 4 }
+}
+
+/// The two knocks of a heart, `at` frames into a beat: 1 at the first, half that at the second.
+priv fn thump(at: u64) -> f32 {
+    let first = std.f32.exp(0.0 - at.to_f32() / 8.0)
+    if at < 14 { first } else { std.num.max(first, 0.6 * std.f32.exp(0.0 - (at - 14).to_f32() / 9.0)) }
+}
+
+/// Columns in a pulse: a short front and a long tail, as many as one canvas holds.
+priv fn Run.length(r: Run, thick: f32) -> u64 {
+    let rows = (2.0 * reach(thick * 1.6 + 1.4, r.slope((r.x0 + r.x1) * 0.5)) / SCREEN).to_u64() + 2
+    std.num.clamp(std.num.min(250 / rows, ((r.x1 - r.x0) / SCREEN / 4.0).to_u64()), 3, 24)
+}
+
+/// A pulse with its front at `head`: the vessel swells and lights up as the blood goes by.
+priv fn surge(mut c: ui.canvas.Ctx, r: Run, thick: f32, head: f32, p: Look) {
+    let n = r.length(thick)
+    let front = n.to_f32() * 0.2 + 1.0
+    let tail = n.to_f32() * 0.8 + 1.0
+    let first = std.f32.floor((head - r.x0) / SCREEN + front - 1.0)
+    for k in 0..n {
+        let i = first - k.to_f32()
+        if i < 0.0 { break }
+        let x = r.x0 + (i + 0.5) * SCREEN
+        if x > r.x1 { continue }
+        let away = (x - head) / SCREEN
+        let f = ease(if away > 0.0 { 1.0 - away / front } else { 1.0 + away / tail })
+        if f < 0.04 { continue }
+        let y = r.y(x)
+        let half = reach(thick * (1.0 + 0.6 * f) + 1.4 * f, r.slope(x))
+        let top = std.num.max(std.f32.floor((y - half) / SCREEN) + 1.0, 0.0).to_u64()
+        for line in top..std.num.max(((y + half) / SCREEN).to_u64() + 1, top) {
+            let gy = line.to_f32() * SCREEN
+            let d = (gy - y) / half
+            if d * d >= 1.0 { continue }
+            let tone = ui.clamp01(0.3 + 0.7 * (1.0 - d * d) - 0.3 * d)
+            let heat = f * (0.45 + 0.55 * tone)
+            let glint = heat - 0.12 * (d + 0.35) * (d + 0.35) * 4.0
+            let ink = if glint > 0.86 { p.shine } else if heat > 0.66 { p.rose } else if heat > 0.2 { p.coral } else { p.accent }
+            dot(mut c, x + (if line % 2 == 1 { SCREEN * 0.5 } else { 0.0 }), gy, SCREEN * 0.48 * std.f32.sqrt(tone), ink)
+        }
+    }
+}
+
+priv fn pulse(mut v: ui.View<Msg>, key: str, w: f32, h: f32, r: Run, thick: f32, head: f32, p: Look) {
+    if head < r.x0 || head - r.length(thick).to_f32() * SCREEN > r.x1 { return }
+    let rev = 1 | ((head * 4.0).to_u64() << 1) | ((r.y0 * 4.0).to_u64() << 16) | ((r.y1 * 4.0).to_u64() << 32) | ((thick * 8.0).to_u64() << 48)
+    v.col_rev(key, rev, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.decorative()
+        v.canvas_static("c", ui.Size { w, h }) { mut c => surge(mut c, r, thick, head, p) }
+    }
+}
+
+const DRIP: f32 = 26.0
+
+/// A drop that never gets to the index: it runs to where the vessel stops, and falls.
+priv fn drip(mut v: ui.View<Msg>, key: str, r: Run, at_frame: u64, p: Look) {
+    let (run, fall): (u64, u64) = (92, 46)
+    if at_frame >= run + fall { return }
+    let x = r.x0 + (r.x1 - r.x0) * ease(at_frame.to_f32() / run.to_f32())
+    let t = if at_frame > run { (at_frame - run).to_f32() } else { 0.0 }
+    let dots = 4.2 - 2.4 * t / fall.to_f32()
+    at(mut v, key, x - DRIP * 0.5, r.y(x) + 0.055 * t * t - DRIP * 0.5, DRIP, DRIP) { mut v => fleck(mut v, dots, p) }
+}
+
+priv fn fleck(mut v: ui.View<Msg>, dots: f32, p: Look) {
+    v.decorative()
+    v.col_rev("drip", 1 | ((dots * 16.0).to_u64() << 1), ui.Box { w: .Fixed(DRIP), h: .Fixed(DRIP) }) { mut v =>
+        v.canvas_static("c", ui.Size { w: DRIP, h: DRIP }) { mut c => print(mut c, Drop { shape: .Drop, lit: true, near: false, dots, pitch: 2.1, w: DRIP, h: DRIP }, 7, 20, p) }
+    }
+}
+
+/// Stopped at the index: not named there, and Claude never found it another way.
+fn Lane.blocked(l: Lane) -> bool { !l.listed && l.uses == 0 && !l.ever[3] }
+
+/// The columns `from..to` of a vessel: a round tube of ink, or a dry trace of one.
+priv fn tube(mut c: ui.canvas.Ctx, r: Run, thick: f32, blood: Blood, from: u64, to: u64, p: Look) {
+    for i in from..to {
+        let x = r.x0 + (i.to_f32() + 0.5) * SCREEN
+        if x > r.x1 { break }
+        let y = r.y(x)
+        let slope = r.slope(x)
+        let steep = std.num.max(slope, 0.0 - slope)
+        let half = if blood is .Dry { std.num.max(steep, 1.0) * SCREEN * 0.5 } else { reach(thick, slope) }
+        let top = std.num.max(std.f32.floor((y - half) / SCREEN) + 1.0, 0.0).to_u64()
+        for line in top..std.num.max(((y + half) / SCREEN).to_u64() + 1, top) {
+            let gy = line.to_f32() * SCREEN
+            if blood is .Dry {
+                if (if steep > 1.0 { line } else { i }) % 2 == 0 { dot(mut c, x, gy, 0.8, p.faint) }
+                continue
+            }
+            let d = (gy - y) / half
+            if d * d >= 1.0 { continue }
+            let nz = std.f32.sqrt(1.0 - d * d)
+            let tone = ui.clamp01(0.16 + 0.74 * nz * nz - 0.42 * d + 0.14 * (mist(x / 17.0 + 3.0, r.y0 + 9.0) - 0.5))
+            let ink = if blood is .Lit { if tone > 0.45 { p.rose } else { p.coral } }
+                else if tone > 0.9 { p.coral } else if tone < 0.4 { p.deep } else { p.accent }
+            dot(mut c, x + (if line % 2 == 1 { SCREEN * 0.5 } else { 0.0 }), gy, SCREEN * 0.47 * std.f32.sqrt(tone), ink)
+        }
+    }
+}
+
+priv fn vessel(mut v: ui.View<Msg>, key: str, w: f32, h: f32, r: Run, thick: f32, blood: Blood, grown: f32, p: Look) {
+    if grown <= r.x0 { return }
+    let cols = ((std.num.min(r.x1, grown) - r.x0) / SCREEN).to_u64() + 1
+    let cut = r.cut(thick)
+    let state: u64 = match blood { .Fresh => 1, .Dry => 2, .Lit => 3 }
+    let rev = state | ((thick * 8.0).to_u64() << 2) | ((r.y0 * 4.0).to_u64() << 10) | ((r.y1 * 4.0).to_u64() << 24) | ((r.x1 * 2.0).to_u64() << 38) | ((r.x0 * 2.0).to_u64() << 51)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.decorative()
+        for part in 0..(cols + cut - 1) / cut {
+            let to = std.num.min(part * cut + cut, cols)
+            v.col_rev("p${part}", rev ^ (to << 2), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+                v.canvas_static("c", ui.Size { w, h }) { mut c => tube(mut c, r, thick, blood, part * cut, to, p) }
+            }
+        }
+    }
+}
+
+const BEAD: f32 = 34.0
+
+/// A drop on its way: bright ink in a hole cut out of the vessel.
+priv fn bead(mut v: ui.View<Msg>, shape: Shape, p: Look) {
+    v.decorative()
+    v.col_rev("bead", 1, ui.Box { w: .Fixed(BEAD), h: .Fixed(BEAD) }) { mut v =>
+        v.canvas_static("c", ui.Size { w: BEAD, h: BEAD }) { mut c =>
+            for j in 0..11u64 {
+                let y = (j.to_f32() - 5.0) * 2.4
+                let half = std.f32.sqrt(std.num.max(13.6 * 13.6 - y * y, 0.0))
+                slab(mut c, BEAD * 0.5 - half, BEAD * 0.5 + half, BEAD * 0.5 + y - 1.3, BEAD * 0.5 + y + 1.3, p.ground)
+            }
+            let bright = Look { accent: p.coral, coral: p.rose, rose: p.shine, deep: p.accent, ..p }
+            print(mut c, Drop { shape, lit: true, near: false, dots: 5.0, pitch: 2.1, w: BEAD, h: BEAD }, 6, 21, bright)
+        }
+    }
+}
+
+const GATE: f32 = 18.0
+
+/// The index, as the wall every vessel passes, and the heart that pumps them. `beat` swells it.
+priv fn gate(mut v: ui.View<Msg>, x: f32, h: f32, w: f32, top: f32, tall: f32, beat: f32, p: Look) {
+    let rows = (tall / SCREEN).to_u64()
+    let flush = (beat * 14.0).to_u64()
+    let knock = flush.to_f32() / 14.0
+    let wide = 3.2 + 1.5 * knock
+    v.stack("gate", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.decorative()
+        for part in 0..(rows + 23) / 24 {
+            v.col_rev("g${part}", 1 | (flush << 1) | ((x * 2.0).to_u64() << 5) | ((top * 2.0).to_u64() << 20) | (rows << 36), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+                v.canvas_static("c", ui.Size { w, h }) { mut c =>
+                    for j in part * 24..std.num.min(part * 24 + 24, rows) {
+                        for i in 0..10u64 {
+                            let d = (i.to_f32() - 4.5 + (if j % 2 == 0 { 0.0 } else { 0.5 })) / wide
+                            if d * d >= 1.0 { continue }
+                            let edge = std.num.min(j, rows - 1 - j).to_f32()
+                            let clot = 0.22 * (mist(i.to_f32() * 0.6 + 3.0, j.to_f32() * 0.24 + knock * 2.0) - 0.5)
+                            let tone = ui.clamp01((0.95 - d * d * 0.7 - d * 0.3) * ui.clamp01(0.35 + edge * 0.3) + knock * 0.06)
+                            let heat = tone + clot + knock * 0.16
+                            let ink = if heat > 1.08 { p.shine } else if heat > 0.95 { p.rose } else if heat > 0.74 { p.coral } else if heat < 0.4 { p.deep } else { p.accent }
+                            dot(mut c, x + d * wide * SCREEN, top + (j.to_f32() + 0.5) * SCREEN, SCREEN * 0.47 * std.f32.sqrt(tone), ink)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Puts `body` at `x`, `y` in a stack.
+priv fn at(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } }) { mut v =>
+        v.stack("in", ui.Box { w: .Fixed(w), h: .Fixed(h) }, body)
+    }
+}
+
+priv fn thickness(uses: u64) -> f32 { std.num.min(2.2 + 1.45 * std.f32.ln(1.0 + uses.to_f32()), 7.2) }
+
+fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
+    let f = s.flow()
+    let tight = w < 520.0
+    let n = f.lanes.len()
+    if n == 0 {
+        v.col("none", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+            empty(mut v, if s.narrowed() || s.lib.notes.len() == 0 { empty_words(s) } else { "Nothing flows yet. Claude Code hasn't saved a note here." }, 230.0, p)
+            undo(mut v, s, w, p)
+        }
+        return
+    }
+    let size: f32 = if tight { 12.0 } else { 12.5 }
+    let left: f32 = if tight { 104.0 } else { std.num.clamp(w * 0.24, 132.0, 210.0) }
+    let right: f32 = if tight { 84.0 } else { 150.0 }
+    let head: f32 = 46.0
+    let foot: f32 = if f.more > 0 { 24.0 } else { 0.0 }
+    let tall = h - head - foot
+    let step = std.num.min(tall / n.to_f32(), 44.0)
+    // Few vessels stay at the top, under the column heads.
+    let top = head + std.num.min((tall - step * n.to_f32()) * 0.5, 22.0)
+    // A narrow drawing has no room for a waist: the wall stands nearly as tall as the names, so vessels run level.
+    let snug = w - left - right < 420.0
+    let slot = if snug { step * 0.8 } else { std.num.clamp(step * 0.52, 7.0, 15.0) }
+    let mid = top + step * n.to_f32() * 0.5
+    let gx = std.f32.floor(left + (w - left - right) * 0.44)
+    let end = w - right - 8.0
+    // Each fate sits at its own height, and the vessels that reach it lie side by side.
+    let fates: u64 = 0
+    for k in 0..4u64 { if f.ever[k] { fates += 1 } }
+    let fy: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let seat: [u64; 4] = [0, 0, 0, 0]
+    let full: [u64; 4] = [0, 0, 0, 0]
+    let k0: u64 = 0
+    let room = std.num.min(tall / fates.to_f32(), 140.0)
+    for k in 0..4u64 {
+        if f.ever[k] { fy[k] = mid + (k0.to_f32() + 0.5 - fates.to_f32() * 0.5) * room; k0 += 1 }
+        for l in f.lanes { if l.ever[k] { full[k] += 1 } }
+    }
+    if !snug {
+        // The fates spread wider than a few vessels do; keep the first one below the heads.
+        let high = mid - (fates.to_f32() - 1.0) * 0.5 * room - 19.0 - head
+        if high < 0.0 { for k in 0..4u64 { fy[k] -= high } }
+    }
+    if snug { fy = f.level(mid, slot, top + step * n.to_f32()) }
+    // The wall's name sits over it, clear of the vessels that come down on both sides.
+    let crown = std.num.max(mid - n.to_f32() * slot * 0.5 - (if snug { 36.0 } else { 54.0 }), 0.0)
+    v.stack("flow", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        let drops: u64 = 0
+        // Only the busiest of a big library beat at full speed.
+        let most: u64 = 15
+        for l in f.lanes { most = std.num.max(most, l.uses) }
+        let glow: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+        // The vessels grow in from the notes when the page opens, then the heart starts.
+        let alive = s.replay is .None && !s.still
+        let grown = if s.still || s.tick >= BLOOM { w } else { left + (end - left + 1.0) * ease(s.tick.to_f32() / BLOOM.to_f32()) }
+        // Pulses set off so that they reach the index on the beat.
+        let arrive = (JOURNEY.to_f32() * (gx - left) / (end - left)).to_u64()
+        for i in 0..n {
+            let l: view Lane = f.lanes[i]
+            let y = top + (i.to_f32() + 0.5) * step
+            let yg = mid + (i.to_f32() + 0.5 - n.to_f32() * 0.5) * slot
+            let near = v.is_hovered(v.scope_id().child("n${i}").child("in").child("b"))
+            let chosen = l.note is .Some(_) && l.note == s.open
+            let now: u64 = l.times[0] + l.times[1]
+            // Nothing flows from a note that was deleted, except in the replay of the days it was there.
+            let dead = l.note is .Some(_) && l.ever[3] && s.replay is .None
+            // Where Claude's last use went. The whole way lights up while it is fresh.
+            let went: [bool; 4] = [false, false, false, false]
+            for q in s.fresh { if s.replay is .None && s.rode(q, l) { if fate_of(q.act) is .Some(k) { went[k] = true } } }
+            let hot = went[0] || went[1]
+            let blood: Blood = if now == 0 || dead { .Dry } else if near || chosen || hot { .Lit } else { .Fresh }
+            // A note the index doesn't name, and Claude never found, stops short of the wall.
+            let into = Run { x0: left, y0: y, x1: if l.blocked() { gx - 46.0 } else { gx - GATE * 0.5 }, y1: yg }
+            let thick = std.num.min(thickness(l.uses), if snug { std.num.min(slot * 0.45, 5.0) } else { slot * 0.45 })
+            vessel(mut v, "a${i}", w, h, into, thick, blood, grown, p)
+            if l.blocked() && grown > into.x1 {
+                let since = if alive && s.tick >= BLOOM { (s.tick - BLOOM) % (BEAT * 3) } else { BEAT * 3 }
+                drip(mut v, "y${i}", into, since, p)
+                let struck = since >= 88 && since < 104
+                at(mut v, "x${i}", into.x1 + 4.0, yg - 8.0, 14.0, 16.0) { mut v => v.decorative(); word(mut v, "t", "×", 13.0, BOLD, if struck { p.text } else { p.red }) }
+            }
+            let outs: [Run; 4] = [into, into, into, into]
+            let fines: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+            for k in 0..4u64 {
+                if !l.ever[k] { continue }
+                let gap = std.num.min(7.0, room * 0.7 / full[k].to_f32())
+                let ye = fy[k] + (seat[k].to_f32() + 0.5 - full[k].to_f32() * 0.5) * gap
+                let fine = std.num.min(thickness(l.times[k]) * 0.8, if n > 12 { gap * 0.5 } else { 7.0 })
+                seat[k] += 1
+                let out = Run { x0: gx + GATE * 0.5, y0: yg, x1: end, y1: ye }
+                let wet: Blood = if k >= 2 || l.times[k] == 0 || dead { .Dry } else if near || chosen || went[k] { .Lit } else { .Fresh }
+                if !l.blocked() { vessel(mut v, "o${i}${k}", w, h, out, fine, wet, grown, p) }
+                outs[k] = out
+                fines[k] = fine
+                // Drops on their way: in the replay those of its moment, at rest what Claude just used.
+                let rides: Vec<(f32, marrow.Kind)> = []
+                if s.replay is .None {
+                    for q in s.fresh {
+                        if fate_of(q.act) != .Some(k) || q.age >= JOURNEY + GLOW { continue }
+                        let j = s.lib.notes.find_index { m => m.id == q.id } ?? continue
+                        if s.lib.notes[j].project != l.project || !s.holds(j) || (l.note is .Some(_) && l.note != .Some(j)) { continue }
+                        if q.age >= JOURNEY { glow[k] = 1.0 - (q.age - JOURNEY).to_f32() / GLOW.to_f32() } else { rides.push((q.age.to_f32() / JOURNEY.to_f32(), s.lib.notes[j].kind)) }
+                    }
+                } else { for q in 0..s.lib.notes.len() {
+                    let m: view marrow.Note = s.lib.notes[q]
+                    if m.project != l.project || m.kind is .Index || !s.holds(q) { continue }
+                    if l.note is .Some(j) { if s.lib.notes[j].id != m.id { continue } }
+                    for e in m.events {
+                        if fate_of(e.act) != .Some(k) { continue }
+                        let age = s.frames_since(e.at) ?? continue
+                        if age < TRAVEL && rides.len() < 40 { rides.push((age.to_f32() / TRAVEL.to_f32(), m.kind)) }
+                    }
+                } }
+                for r in rides {
+                    if drops >= 40 { break }
+                    let x = left + (end - left) * ease(r.0)
+                    let dy = if x < gx { Run { x0: left, y0: y, x1: gx, y1: yg }.y(x) } else { out.y(x) }
+                    drops += 1
+                    pulse(mut v, "q${drops}", w, h, into, thick, x, p)
+                    pulse(mut v, "r${drops}", w, h, out, fine, x, p)
+                    at(mut v, "d${drops}", x - BEAD * 0.5, dy - BEAD * 0.5, BEAD, BEAD) { mut v => bead(mut v, shape_of(r.1), p) }
+                }
+            }
+            if alive && now > 0 && !dead {
+                let gap = pace(std.num.max(l.uses * 15 / most, 1))
+                // A few frames between neighbours, so a beat rolls down the page.
+                let t = s.tick + arrive + gap * 8 - (i * 3) % BEAT
+                for m in 0..(JOURNEY + GLOW) / gap + 1 {
+                    let age = t % gap + m * gap
+                    if age + BLOOM > s.tick || age >= JOURNEY + GLOW { break }
+                    let k: u64 = if (t / gap - m) % now < l.times[0] { 0 } else { 1 }
+                    if age >= JOURNEY { glow[k] = std.num.max(glow[k], 1.0 - (age - JOURNEY).to_f32() / GLOW.to_f32()) }
+                    let x = left + (end - left) * age.to_f32() / JOURNEY.to_f32()
+                    pulse(mut v, "s${i}-$m", w, h, into, thick, x, p)
+                    pulse(mut v, "t${i}-$m", w, h, outs[k], fines[k], x, p)
+                }
+            }
+            let ink = if near || chosen || hot { p.text } else if l.ever[3] && !f.whole { p.faint } else if !l.listed { p.red } else if l.uses == 0 { p.dim } else { p.body }
+            at(mut v, "n${i}", 0.0, y - step * 0.5, left - 6.0, step) { mut v => source(mut v, l, left - 12.0, size, step >= 34.0, chosen, ink, p) }
+        }
+        gate(mut v, gx, h, w, mid - n.to_f32() * slot * 0.5 - 9.0, n.to_f32() * slot + 18.0, if alive { if grown > gx { thump(s.tick % BEAT) } else { 0.0 } } else { f.beat }, p)
+        if !tight { at(mut v, "h0", 0.0, 6.0, left, 20.0) { mut v => word(mut v, "t", if f.whole { "projects" } else { "saved notes" }, 12.0, TEXT, p.faint) } }
+        let label = if tight { "index ${f.loads}×" } else { "MEMORY.md, loaded ${f.loads}×" }
+        let lw = cells(label).to_f32() * 12.0 * EM
+        // A tall wall has a vessel at its top left, so there the name starts at the wall.
+        at(mut v, "h1", if snug && !tight { gx - 9.0 } else { gx - lw * 0.5 }, crown, lw + 2.0, 20.0) { mut v => word(mut v, "t", label, 12.0, TEXT, p.red) }
+        if !tight { at(mut v, "h2", end + 8.0, 6.0, right, 20.0) { mut v => word(mut v, "t", "what became of it", 12.0, TEXT, p.faint) } }
+        for k in 0..4u64 {
+            if !f.ever[k] { continue }
+            at(mut v, "f${k}", end + 8.0, fy[k] - 19.0, right, 38.0) { mut v => ending(mut v, FATES[k], f.shown[k], f.times[k], size, tight, glow[k], p) }
+            // A note can end in both, so the two counts pass the number of notes.
+            if k == 1 && f.both > 0 && !snug { at(mut v, "both", end + 8.0, fy[k] + 20.0, right, 18.0) { mut v => word(mut v, "t", "${f.both} also opened", 12.0, TEXT, p.faint) } }
+        }
+        if f.more > 0 {
+            at(mut v, "more", 0.0, h - 18.0, w, 18.0) { mut v => word(mut v, "t", "and ${marrow.count(f.more, if f.whole { "quieter project" } else { "quieter note" }, "")} not drawn", 12.0, TEXT, p.faint) }
+        }
+    }
+}
+
+/// Heights for the fates, each level with the vessels that mostly end there, kept apart and above `floor`.
+fn Flow.level(f: Flow, mid: f32, slot: f32, floor: f32) -> [f32; 4] {
+    let out: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let n = f.lanes.len().to_f32()
+    let last: f32 = 0.0 - FATE
+    for k in 0..4u64 {
+        if !f.ever[k] { continue }
+        let (sum, own): (f32, f32) = (0.0, 0.0)
+        for i in 0..f.lanes.len() {
+            let l: view Lane = f.lanes[i]
+            let first: u64 = if l.ever[3] { 3 } else if l.ever[0] { 0 } else if l.ever[1] { 1 } else { 2 }
+            if first == k { sum += mid + (i.to_f32() + 0.5 - n * 0.5) * slot; own += 1.0 }
+        }
+        out[k] = std.num.max(if own > 0.0 { sum / own } else { mid }, last + FATE)
+        last = out[k]
+    }
+    let next = floor + FATE * 0.5
+    for back in 0..4u64 {
+        let k = 3 - back
+        if !f.ever[k] { continue }
+        out[k] = std.num.min(out[k], next - FATE)
+        next = out[k]
+    }
+    out
+}
+
+/// The name a vessel starts from.
+priv fn source(mut v: ui.View<Msg>, l: Lane, w: f32, size: f32, roomy: bool, chosen: bool, ink: ui.Color, p: Look) {
+    hit(mut v, "${l.name}, ${marrow.count(l.uses, "use", "")}", ui.Style { bg: .Some(ui.Color.clear()) }, chosen, l.msg.clone())
+    v.col("f", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+        v.decorative()
+        line(mut v, "t", l.name, w, size, TEXT, ink)
+        // What the red name and the "×" mean.
+        if l.blocked() && roomy { word(mut v, "y", "not in index", 12.0, TEXT, p.dim) }
+    }
+}
+
+/// What became of the vessels that end here. A click lists those notes.
+priv fn ending(mut v: ui.View<Msg>, fate: Fate, shown: u64, times: u64, size: f32, tight: bool, glow: f32, p: Look) {
+    let near = v.is_hovered(v.scope_id().child("b"))
+    let notes = marrow.count(shown, "note", "")
+    let used = fate is .Opened | .Added
+    let tab: Tab = match fate { .Opened | .Added => .Used, .Unread => .Unused, .Gone => .Gone }
+    hit(mut v, "${fate.word(false)}: $notes. Show them in the list", ui.Style { bg: .Some(ui.Color.clear()) }, false, match fate { .Opened => .Via(.Read), .Added => .Via(.Recalled), _ => .Look(tab) })
+    v.col("f", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+        v.decorative()
+        word(mut v, "t", fate.word(tight), size, TEXT, if near || glow > 0.6 { p.text } else if glow > 0.2 { p.rose } else if used { p.red } else { p.dim })
+        word(mut v, "k", if used && !tight { "$notes, ${times}×" } else { notes.clone() }, 12.0, TEXT, if near { p.text } else { p.dim })
+    }
+}
+
+/// Room for a fate's two lines.
+const FATE: f32 = 52.0
+const DAYS: u64 = 32
+const BARS: f32 = 42.0
+
+/// Uses in each of the last 32 days, of one note or of all that are shown, and the most in a day.
+fn State.tally(s: State, only: Option<u64>) -> (Vec<u64>, u64) {
+    let uses: Vec<u64> = [0 for _ in 0..DAYS]
+    let most: u64 = 1
+    for i in 0..s.lib.notes.len() {
+        let n: view marrow.Note = s.lib.notes[i]
+        if only is .Some(j) { if i != j { continue } } else if !s.holds(i) || n.kind is .Index { continue }
+        for e in n.events {
+            let back = (s.lib.now - e.at) / marrow.DAY
+            if !e.act.is_use() || back < 0 || back >= DAYS.to_i64() { continue }
+            let d = DAYS - 1 - back.to_u64()
+            uses[d] += 1
+            most = std.num.max(most, uses[d])
+        }
+    }
+    (uses, most)
+}
+
+/// A bar for each day, and the button that plays them back.
+fn timeline(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
+    let (uses, most) = s.tally(.None)
+    let side: f32 = if w < 520.0 { 82.0 } else { 104.0 }
+    let bw = w - side
+    let head = if s.replay is .Some(f) { std.num.min(f, REPLAY).to_f32() / REPLAY.to_f32() * DAYS.to_f32() } else { DAYS.to_f32() }
+    v.row("time", ui.Box { w: .Fixed(w), h: .Fixed(BARS + 34.0), pad: ui.Insets { top: 12.0 } }) { mut v =>
+        let on = s.replay is .Some(_)
+        v.stack("play", ui.Box { w: .Fixed(side - 16.0), h: .Fixed(44.0) }) { mut v =>
+            if !on && uses.all({ u => u == 0 }) {
+                v.row("f", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { border_w: 1.0, border: .Some(p.line) }) }) { mut v => word(mut v, "t", "no reads", 12.0, TEXT, p.faint) }
+                return
+            }
+            if s.still { word(mut v, "t", if side < 100.0 { "reads/day" } else { "reads per day" }, 12.0, TEXT, p.dim); return }
+            let near = v.is_hovered(v.scope_id().child("b"))
+            let st = ui.Style { bg: .Some(if near { p.wash } else { ui.Color.clear() }), border_w: 1.0, border: .Some(if on { p.red } else { p.edge }), hover_border: .Some(p.red) }
+            hit(mut v, if on { "Stop the replay" } else { "Replay the last 32 days" }, st, false, .Replay)
+            v.row("f", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.decorative()
+                word(mut v, "t", if on { "stop" } else { "replay" }, 12.5, TEXT, if on || near { p.red } else { p.text })
+            }
+        }
+        v.spacer("gap", .Fixed(16.0), .Fixed(1.0))
+        days(mut v, s, uses, most, bw, head, p)
+    }
+}
+
+/// The bars, inked up to day `head`, over a few dates.
+fn days(mut v: ui.View<Msg>, s: State, uses: Vec<u64>, most: u64, bw: f32, head: f32, p: Look) {
+    let dw = bw / DAYS.to_f32()
+    v.col("days", ui.Box { w: .Fixed(bw), h: .Fixed(BARS + 20.0) }) { mut v =>
+        v.decorative()
+        v.row("bars", ui.Box { w: .Fixed(bw), h: .Fixed(BARS) }) { mut v =>
+            for d in 0..DAYS {
+                let past = d.to_f32() < head
+                let tall = if uses[d] == 0 { 0.0 } else { 6.0 + (BARS - 6.0) * uses[d].to_f32() / most.to_f32() }
+                v.col_rev("d${d}", 1 | ((if past { 1u64 } else { 0u64 }) << 1) | ((tall * 4.0).to_u64() << 2) | ((dw * 8.0).to_u64() << 20), ui.Box { w: .Fixed(dw), h: .Fixed(BARS) }) { mut v =>
+                    v.canvas_static("c", ui.Size { w: dw, h: BARS }) { mut c => bar(mut c, d, dw, tall, past, p) }
+                }
+            }
+        }
+        v.row("dates", ui.Box { w: .Fixed(bw), h: .Fixed(20.0), align: .End }) { mut v =>
+            for c in 0..4u64 {
+                let day = s.lib.now - (DAYS - 1 - c * 8).to_i64() * marrow.DAY
+                v.row_ix(c, ui.Box { w: .Fixed(bw / 4.0) }) { mut v => word(mut v, "t", marrow.day(day, s.lib.offset), 12.0, TEXT, p.faint) }
+            }
+        }
+    }
+}
+
+/// A day: printed ink as high as its uses, over a hairline.
+priv fn bar(mut c: ui.canvas.Ctx, day: u64, w: f32, tall: f32, past: bool, p: Look) {
+    let cols = std.num.max((w * 0.72 / SCREEN).to_u64(), 1)
+    let rows = (tall / SCREEN).to_u64()
+    for j in 0..rows {
+        for i in 0..std.num.min(cols, 16) {
+            if !past { if (i + j) % 3 == 0 { dot(mut c, (i.to_f32() + 0.5) * SCREEN, BARS - 3.0 - j.to_f32() * SCREEN, 0.7, p.faint) }; continue }
+            let tone = 0.42 + 0.75 * mist((day * 7 + i).to_f32() * 0.4, j.to_f32() * 0.3 + 2.0)
+            dot(mut c, (i.to_f32() + (if j % 2 == 0 { 0.5 } else { 0.8 })) * SCREEN, BARS - 3.0 - j.to_f32() * SCREEN, SCREEN * 0.49 * std.f32.sqrt(ui.clamp01(tone)), if tone > 0.98 { p.coral } else { p.accent })
+        }
+    }
+    c.line(ui.canvas.Pt.new(0.0, BARS - 0.5), ui.canvas.Pt.new(w, BARS - 0.5), ui.canvas.StrokeStyle { width: 1.0, ink: if past { p.faint } else { p.line } })
+}

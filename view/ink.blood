@@ -1,0 +1,124 @@
+/// The drops: usage printed as a halftone screen of square dots, the way Blood's own "Beat" app
+/// (site/Beat.blood in github.com/anomalyco/blood, MIT) prints its drums.
+namespace marrow.view
+
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+/// Colours from blood-lang.org: near-black ground, white and grey type, one red.
+@derive(Copy)
+pub struct Look {
+    ground: ui.Color, wash: ui.Color, paper: ui.Color, line: ui.Color, edge: ui.Color
+    text: ui.Color, body: ui.Color, dim: ui.Color, faint: ui.Color
+    /// `accent` prints shapes, `red` is for small type, `stamp` is the block behind black type.
+    accent: ui.Color, red: ui.Color, stamp: ui.Color
+    coral: ui.Color, rose: ui.Color, deep: ui.Color, shine: ui.Color, stain: ui.Color
+}
+
+pub fn look() -> Look {
+    Look {
+        ground: rgb(0x0a0a0a), wash: rgb(0x141312), paper: rgb(0x171613), line: rgb(0x2a2a2a), edge: rgb(0x606060)
+        text: rgb(0xffffff), body: rgb(0xe4e4e4), dim: rgb(0xa2a2a2), faint: rgb(0x808080)
+        accent: rgb(0xdc1f3a), red: rgb(0xff4057), stamp: rgb(0xe8324c)
+        coral: rgb(0xf54860), rose: rgb(0xff9aa8), deep: rgb(0xa31429), shine: rgb(0xfaf1ec), stain: rgb(0x3a0b13)
+    }
+}
+
+/// Each kind of note has its own shape.
+@derive(Copy, Eq) enum Shape { Ball, Ring, Drop, Disc, Stack }
+
+priv fn shape_of(k: marrow.Kind) -> Shape {
+    match k { .User => .Ball, .Feedback => .Ring, .Project | .Other => .Drop, .Reference => .Disc, .Index => .Stack }
+}
+
+/// The surface normal of a shape at `(x, y)` in -1..1, or `.None` outside it.
+priv fn normal(s: Shape, x: f32, y: f32) -> Option<(f32, f32, f32)> {
+    match s {
+        .Ball => {
+            let d = x * x + y * y
+            if d >= 0.96 { .None } else { .Some((x, y, std.f32.sqrt(1.0 - d))) }
+        }
+        .Ring => {
+            let r = std.f32.sqrt(x * x + y * y)
+            let a = (r - 0.64) / 0.36
+            if a * a >= 0.92 { return .None }
+            let k = if r > 0.001 { a / r } else { 0.0 }
+            .Some((x * k, y * k, std.f32.sqrt(1.0 - a * a)))
+        }
+        .Drop => {
+            let bx = x / 0.72
+            let by = (y - 0.26) / 0.72
+            let d = bx * bx + by * by
+            if y > -0.10 { return if d >= 0.97 { .None } else { .Some((bx, by, std.f32.sqrt(1.0 - d))) } }
+            let t = (y + 1.0) / 0.90
+            if t <= 0.0 { return .None }
+            let rx = x / (0.6 * t * (0.82 + 0.18 * t))
+            if rx * rx >= 1.0 { return .None }
+            .Some((rx * 0.84, -0.54, std.f32.sqrt(1.0 - rx * rx) * 0.84))
+        }
+        .Disc => {
+            let wx = x / 1.05
+            let wy = y / 0.46
+            let d = wx * wx + wy * wy
+            if d >= 0.97 { .None } else { .Some((wx * 0.7, wy * 0.9, std.f32.sqrt(1.0 - d))) }
+        }
+        // Three bars: a list.
+        .Stack => {
+            if x < -0.9 || x > 0.9 { return .None }
+            let band = (y + 0.9) / 0.6
+            if band < 0.0 || band >= 3.0 { return .None }
+            let c = (band - std.f32.floor(band) - 0.4) / 0.4
+            if c * c >= 0.95 { return .None }
+            .Some((x * 0.5, c, std.f32.sqrt(1.0 - c * c)))
+        }
+    }
+}
+
+/// How light the shape is there, and how much it glints.
+priv fn shade(n: (f32, f32, f32)) -> (f32, f32) {
+    let lit = ui.clamp01((-0.56 * n.0 - 0.58 * n.1 + 0.59 * n.2 + 0.12) / 1.12)
+    let h = ui.clamp01(-0.314 * n.0 - 0.325 * n.1 + 0.892 * n.2)
+    let h4 = h * h * h * h
+    let h16 = h4 * h4 * h4 * h4
+    let glint = h16 * h4 * h4 * h4
+    (ui.clamp01(0.1 + 0.82 * lit * (0.3 + 0.7 * lit) + glint * 0.45), glint)
+}
+
+/// One drop. `dots` is its radius in dots; `lit` false prints the pale outline of an unused step.
+/// `hit` runs from 1 to 0 after a strike and throws off a ring of ink.
+@derive(Copy) struct Drop { shape: Shape, lit: bool, near: bool, dots: f32, pitch: f32, w: f32, h: f32, hit: f32 = 0.0 }
+
+const HALF: u64 = 13
+
+/// Prints the rows `from..to` of a drop's staggered screen. Half a screen stays under `CTX_STROKES`.
+priv fn print(mut c: ui.canvas.Ctx, d: Drop, from: u64, to: u64, p: Look) {
+    let ring = d.dots + 4.0 * (1.0 - d.hit)
+    let half_row = HALF.to_f32()
+    for row in from..to {
+        let gy = (row.to_f32() - half_row) * d.pitch
+        let shift = if row % 2 == 0 { 0.0 } else { d.pitch * 0.5 }
+        for col in 0..HALF * 2 + 1 {
+            let gx = (col.to_f32() - half_row) * d.pitch + shift
+            let r = d.dots * d.pitch
+            let (tone, glint): (f32, f32) = if normal(d.shape, gx / r, gy / r) is .Some(n) { shade(n) } else { (0.0, 0.0) }
+            let far = std.f32.sqrt(gx * gx + gy * gy) / d.pitch - ring
+            let wave = if d.hit > 0.02 { d.hit * ui.clamp01(1.0 - far * far / 1.1) * 0.6 } else { 0.0 }
+            let grain = ((row * 37 + col * 17) % 13).to_f32() / 13.0 - 0.5
+            let mark = if tone <= 0.0 { 0.0 } else if d.lit { tone } else if d.near { 0.36 } else { 0.17 }
+            let amount = std.num.max(mark, wave)
+            if amount < 0.04 { continue }
+            let ink = if wave > mark { if d.hit > 0.6 { p.rose } else { p.accent } }
+                else if !d.lit { if d.near { p.dim } else { p.faint } }
+                else if glint > 0.62 { p.shine }
+                else if glint > 0.30 { p.rose }
+                else if tone + grain * 0.09 > 0.66 { p.coral }
+                else if tone + grain * 0.09 < 0.24 { p.deep }
+                else { p.accent }
+            dot(mut c, d.w * 0.5 + gx, d.h * 0.5 + gy, d.pitch * 0.47 * std.f32.sqrt(amount), ink)
+        }
+    }
+}
+
+/// One square of ink. Every effect is made of these: the web preview draws only level strokes.
+fn dot(mut c: ui.canvas.Ctx, x: f32, y: f32, half: f32, ink: ui.Color) {
+    c.line(ui.canvas.Pt.new(x - half, y), ui.canvas.Pt.new(x + half, y), ui.canvas.StrokeStyle { width: half * 2.0, ink })
+}

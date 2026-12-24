@@ -1,0 +1,181 @@
+/// Reading one session log (`<session>.jsonl`). Only lines that name a memory folder are parsed,
+/// so a log of many megabytes costs little more than one search.
+namespace marrow
+
+pub struct Hit { pub id: str, pub event: Event }
+
+pub struct Log { pub cwd: str, pub start: i64, pub hits: Vec<Hit> }
+
+/// How far to look, in lines, for the message before a use and the answer after it.
+const NEAR: u64 = 400
+const EXCERPT: u64 = 220
+
+priv fn field(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" }
+}
+
+priv fn seek(b: [u8], needle: str, from: u64) -> Option<u64> {
+    if from >= b.len() { return .None }
+    let at = std.bytes.find(b, from, b.len(), needle)
+    if at < b.len() { .Some(at) } else { .None }
+}
+
+priv fn has(b: [u8], needle: str) -> bool { seek(b, needle, 0) is .Some(_) }
+
+priv fn line_end(b: [u8], from: u64) -> u64 { seek(b, "\n", from) ?? b.len() }
+
+priv fn line_start(b: [u8], at: u64) -> u64 {
+    let i = at
+    while i > 0 && b[i - 1] != '\n' { i -= 1 }
+    i
+}
+
+/// `text` on one line, cut to `EXCERPT` bytes between words.
+pub fn excerpt(text: str) -> str {
+    let flat = std.text.replace(std.text.replace(text, "\n", " "), "\t", " ")
+    let out = ""
+    for word in std.text.split_views(flat, " ") {
+        if word.len() == 0 { continue }
+        if out.len() + word.len() > EXCERPT { return "$out…" }
+        if out.len() > 0 { out.push(" ") }
+        out.push(word)
+    }
+    out
+}
+
+/// The words of a log line by `role`, or "" for tool results, command output and side notes.
+priv fn words(line: [u8], role: str) -> str {
+    let v = std.json.Value.parse_bytes(line) ?? return ""
+    if field(v, "type") != role { return "" }
+    if v.get_view("isMeta") is .Some(m) { if m.as_bool() ?? false { return "" } }
+    let msg = v.get_view("message") ?? return ""
+    let content = msg.get_view("content") ?? return ""
+    if content.as_str() is .Some(s) { return if s.starts_with("<") { "" } else { s } }
+    for i in 0..content.len() {
+        let part = content.at_view(i) ?? continue
+        if field(part, "type") == "text" {
+            let s = field(part, "text")
+            if s.len() > 0 && !s.starts_with("<") { return s }
+        }
+    }
+    ""
+}
+
+priv fn asked_before(b: [u8], at: u64) -> str {
+    let end = at
+    for _ in 0..NEAR {
+        if end == 0 { return "" }
+        let start = line_start(b, end - 1)
+        let line = b[start..end - 1]
+        if has(line, "\"type\":\"user\"") && !has(line, "\"tool_result\"") {
+            let w = words(line, "user")
+            if w.len() > 0 { return excerpt(w) }
+        }
+        end = start
+    }
+    ""
+}
+
+priv fn answer_after(b: [u8], at: u64) -> str {
+    let start = at
+    for _ in 0..NEAR {
+        if start >= b.len() { return "" }
+        let end = line_end(b, start)
+        let line = b[start..end]
+        if has(line, "\"type\":\"assistant\"") && has(line, "\"type\":\"text\"") {
+            let w = words(line, "assistant")
+            if w.len() > 0 { return excerpt(w) }
+        }
+        start = end + 1
+    }
+    ""
+}
+
+/// `folder/memory/file.md` from a path or a command that holds `projects/folder/memory/file.md`.
+pub fn note_ids(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    loop {
+        let mid = std.text.find_from(text, "/memory/", from) ?? break
+        let end = std.text.find_byte_from(text, mid, { c => c == ' ' || c == '"' || c == '\'' || c == '\n' || c == ';' || c == ')' || c == '|' || c == '&' || c == '<' || c == '>' || c == '`' }) ?? text.len()
+        from = end
+        let head = text[0..mid].clone()
+        let slash = std.text.rfind(head, "/") ?? continue
+        if !head[0..slash].ends_with("projects") { continue }
+        let id = text[slash + 1..end].clone()
+        if id.ends_with(".md") && !id.contains("*") && !out.contains(id) { out.push(id) }
+    }
+    out
+}
+
+priv fn shell_act(command: str) -> Act {
+    let c = " $command"
+    if c.contains(" rm ") || c.contains(" unlink ") { return .Deleted }
+    if c.contains(" >") || c.contains("sed -i") || c.contains(" tee ") || c.contains(" mv ") || c.contains(" cp ") { return .Saved }
+    .Read
+}
+
+/// The notes one log line used, and how.
+priv fn acts(v: std.json.Value) -> Vec<(str, Act)> {
+    let out: Vec<(str, Act)> = []
+    if v.get_view("attachment") is .Some(a) {
+        if field(a, "type") == "relevant_memories" {
+            if a.get_view("memories") is .Some(list) {
+                for i in 0..list.len() {
+                    if list.at_view(i) is .Some(m) { for id in note_ids(field(m, "path")) { out.push((id.clone(), Act.Recalled)) } }
+                }
+            }
+        }
+        return out
+    }
+    let msg = v.get_view("message") ?? return out
+    let content = msg.get_view("content") ?? return out
+    if !content.is_array() { return out }
+    for i in 0..content.len() {
+        let part = content.at_view(i) ?? continue
+        if field(part, "type") != "tool_use" { continue }
+        let input = part.get_view("input") ?? continue
+        let tool = field(part, "name")
+        if tool == "Bash" {
+            let command = field(input, "command")
+            let act = shell_act(command)
+            for id in note_ids(command) { out.push((id.clone(), act)) }
+        } else if tool == "Read" || tool == "Write" || tool == "Edit" || tool == "MultiEdit" {
+            let act: Act = if tool == "Read" { .Read } else { .Saved }
+            for id in note_ids(field(input, "file_path")) { out.push((id.clone(), act)) }
+        }
+    }
+    out
+}
+
+/// Reads the value of `"key":"..."` straight from the bytes, for the first line that has it.
+priv fn peek(b: [u8], key: str) -> str {
+    let head = "\"$key\":\""
+    let at = seek(b, head, 0) ?? return ""
+    let from = at + head.len()
+    let end = seek(b, "\"", from) ?? return ""
+    std.text.from_utf8_lossy(b[from..end])
+}
+
+pub fn read_log(b: [u8], session: str) -> Log {
+    let hits: Vec<Hit> = []
+    let from: u64 = 0
+    loop {
+        let at = seek(b, "/memory/", from) ?? break
+        let start = line_start(b, at)
+        let end = line_end(b, at)
+        from = end
+        let line = b[start..end]
+        if !has(line, "\"tool_use\"") && !has(line, "relevant_memories") { continue }
+        let v = std.json.Value.parse_bytes(line) ?? continue
+        let found = acts(v)
+        if found.len() == 0 { continue }
+        let when = seconds(field(v, "timestamp")) ?? continue
+        let asked = asked_before(b, start)
+        let answer = answer_after(b, std.num.min(end + 1, b.len()))
+        for f in found {
+            hits.push(Hit { id: f.0.clone(), event: Event { at: when, act: f.1, session: session.clone(), asked: asked.clone(), answer: answer.clone() } })
+        }
+    }
+    Log { cwd: peek(b, "cwd"), start: seconds(peek(b, "timestamp")) ?? 0, hits }
+}

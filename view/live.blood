@@ -1,0 +1,71 @@
+/// What just happened. The Mac app hears it from the logs, and every page shows it.
+namespace marrow.view
+
+/// How long a note stays marked after Claude used it, and how often to listen.
+const LINGER: u64 = 200
+const LISTEN: std.time.Duration = std.time.Duration { ns: 400_000_000 }
+/// Older events are history: they came with a log that marrow had not seen.
+const RECENT: i64 = 120
+
+/// Something Claude did to a note, `age` frames ago.
+struct Fresh { id: str, act: marrow.Act, at: i64, age: u64 = 0 }
+
+priv fn knew(old: marrow.Note, e: marrow.Event) -> bool {
+    for o in old.events { if o.at == e.at && o.act == e.act && o.session == e.session { return true } }
+    false
+}
+
+/// Puts a newer library on screen. The page, the search and the open note stay as they were.
+pub fn State.take(mut s: State, move lib: marrow.Library) {
+    for n in lib.notes {
+        let was = s.lib.notes.find_index { o => o.id == n.id }
+        if was is .Some(i) { if s.lib.notes[i].events.len() == n.events.len() { continue } }
+        for e in n.events {
+            if e.at < s.lib.now - RECENT { continue }
+            if was is .Some(i) { if knew(s.lib.notes[i], e) { continue } }
+            s.fresh.retain { f => f.id != n.id || f.act != e.act }
+            s.fresh.push(Fresh { id: n.id.clone(), act: e.act, at: e.at })
+            s.news = .Some((n.id.clone(), e.act, e.at))
+        }
+    }
+    let open: Option<str> = if s.open is .Some(i) { .Some(s.lib.notes[i].id.clone()) } else { .None }
+    let folder: str = if s.project > 0 { s.lib.projects[s.project - 1].folder.clone() } else { "" }
+    s.lib = move lib
+    s.open = if open is .Some(id) { s.lib.notes.find_index { n => n.id == id } } else { .None }
+    s.project = if folder.len() == 0 { 0 } else if s.lib.projects.find_index({ p => p.folder == folder }) is .Some(p) { p + 1 } else { 0 }
+    s.sift()
+}
+
+fn State.is_fresh(s: State, i: u64) -> bool { s.fresh.any { f => f.id == s.lib.notes[i].id } }
+
+priv fn did(a: marrow.Act) -> str {
+    match a { .Loaded => "loaded", .Read => "opened", .Recalled => "recalled", .Saved => "saved", .Deleted => "deleted" }
+}
+
+/// `Claude just opened friday deploys.`, while it is fresh.
+fn State.told(s: State) -> Option<str> {
+    if s.fresh.len() == 0 { return .None }
+    let f: view Fresh = s.fresh[s.fresh.len() - 1]
+    let i = s.lib.notes.find_index { n => n.id == f.id } ?? return .None
+    .Some("Claude just ${did(f.act)} ${s.lib.notes[i].title}.")
+}
+
+/// The last thing heard, in the sidebar. A click opens the note.
+fn ear(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
+    if !s.live { return }
+    v.stack("ear", ui.Box { w: .Fixed(w), h: .Fixed(46.0) }) { mut v =>
+        let hot = s.fresh.len() > 0
+        let at: Option<u64> = if s.news is .Some(n) { s.lib.notes.find_index { o => o.id == n.0 } } else { .None }
+        let near = at is .Some(_) && v.is_hovered(v.scope_id().child("b"))
+        if at is .Some(i) { hit(mut v, "Open ${s.lib.notes[i].title}", ui.Style { bg: .Some(ui.Color.clear()) }, false, .Open(i)) }
+        v.col("f", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+            v.decorative()
+            v.row("a", ui.Box { w: .Fixed(w), h: .Fixed(20.0), align: .Center, gap: 6.0 }) { mut v =>
+                v.stack("i", ui.Box { w: .Fixed(14.0), h: .Fixed(18.0) }) { mut v => drop(mut v, if hot { 3 } else { 1 }, Drop { shape: .Drop, lit: true, near: hot, dots: 5.6, pitch: 1.1, w: 14.0, h: 18.0 }, p) }
+                word(mut v, "t", "live", 12.5, BOLD, p.red)
+                if at is .Some(_) { if s.news is .Some(n) { word(mut v, "d", "${did(n.1)} ${marrow.ago(n.2, s.lib.now)}", 12.0, TEXT, p.dim) } }
+            }
+            if at is .Some(i) { line(mut v, "n", s.lib.notes[i].title, w - 8.0, 12.5, TEXT, if hot || near { p.text } else { p.body }) } else { word(mut v, "n", "listening to Claude Code", 12.0, TEXT, p.faint) }
+        }
+    }
+}

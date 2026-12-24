@@ -1,0 +1,6 @@
+Workspace {
+    toolchain: "0.0.21"
+    members: ["core", "view", "app", "web"]
+    // `watch` lists folders with `walk`, whose one foreign call is macOS's `getattrlistbulk`.
+    grants: [Grant { via: ["watch", "walk"], caps: [.Env, .Fs], allow_ffi: true }]
+}

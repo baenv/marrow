@@ -1,0 +1,325 @@
+/// Markdown as lines of type: what a note says, with its links, its code and the words you searched for.
+namespace marrow.view
+
+const STRONG: u8 = 1
+const CODE: u8 = 2
+const HIT: u8 = 4
+const LINK: u8 = 8
+const SOFT: u8 = 16
+
+/// Bytes `from..to` name `file`; a click on them opens note `to_note`, once `State.wire` finds it.
+struct Link { from: u64, to: u64, file: str, to_note: Option<u64> = .None }
+
+/// A line of type, the tone of each of its bytes, and its links. Code is padded to `fill` letters.
+struct Strip { text: str, tone: Vec<u8>, links: Vec<Link>, fill: u64 = 0 }
+
+/// Adds `HIT` to every place `terms` stand in `r`.
+priv fn Strip.mark(mut r: Strip, terms: Vec<str>, loose: bool) {
+    if terms.len() == 0 || r.text.len() == 0 { return }
+    let m = fuzzy.Matcher.new(.Insensitive)
+    for t in terms {
+        let hit = seek(mut m, t, r.text, loose) ?? continue
+        for c in hit.spots { for k in c.0..c.1 { r.tone[k] = r.tone[k] | HIT } }
+    }
+}
+
+/// A line without Markdown: a name, or the words that matched.
+fn plain(text: str, terms: Vec<str>) -> Strip {
+    let r = Strip { text: text.clone(), tone: [0u8 for _ in 0..text.len()], links: [] }
+    r.mark(terms, true)
+    r
+}
+
+/// Points the links in `lines` at the notes of `project` that they name.
+fn State.wire(s: State, mut lines: Vec<Strip>, project: u64) {
+    for l in 0..lines.len() {
+        for k in 0..lines[l].links.len() {
+            let file = lines[l].links[k].file.clone()
+            for i in 0..s.lib.notes.len() {
+                let n: view marrow.Note = s.lib.notes[i]
+                if n.project == project && (n.file == file || n.title == marrow.plain_name(file)) { lines[l].links[k].to_note = .Some(i); break }
+            }
+        }
+    }
+}
+
+/// The space in front of a line inside a list or a quote: `once` on its first line, then `rest`.
+struct Lead { once: str, rest: str }
+
+/// Sets Markdown as lines at most `room` letters wide.
+struct Setter { out: Vec<Strip>, room: u64, leads: Vec<Lead>, terms: Vec<str> }
+
+/// Adds a line of the page: `r` cut to fit, behind the marks of the lists and quotes it is in.
+priv fn Setter.put(mut t: Setter, r: Strip) {
+    let deep: u64 = 0
+    for l in t.leads { deep += cells(l.rest) }
+    // Deep inside lists the text keeps a third of the line.
+    let room = std.num.max(if t.room > deep { t.room - deep } else { 0 }, t.room / 3)
+    let cuts = breaks(r.text, room)
+    if cuts.len() == 0 { cuts.push((0, 0)) }
+    for c in cuts {
+        let part = Strip { text: "", tone: [], links: [] }
+        for i in 0..t.leads.len() {
+            part.text.push(t.leads[i].once)
+            t.leads[i].once = t.leads[i].rest.clone()
+        }
+        let shift = part.text.len()
+        for _ in 0..shift { part.tone.push(0) }
+        part.text.push(r.text[c.0..c.1])
+        for j in c.0..c.1 { part.tone.push(r.tone[j]) }
+        for k in r.links {
+            if k.to > c.0 && k.from < c.1 { part.links.push(Link { from: std.num.max(k.from, c.0) - c.0 + shift, to: std.num.min(k.to, c.1) - c.0 + shift, file: k.file.clone() }) }
+        }
+        for _ in cells(r.text[c.0..c.1].clone())..std.num.min(r.fill, room) { part.say(" ", CODE) }
+        t.out.push(move part)
+    }
+}
+
+/// Adds every line of `r`.
+priv fn Setter.lines(mut t: Setter, move r: Strip) {
+    r.mark(t.terms, false)
+    let from: u64 = 0
+    for l in std.text.split_views(r.text, "\n") {
+        t.put(r.part(from, from + l.len()))
+        from += l.len() + 1
+    }
+}
+
+/// Closes a list item or a quote. An item without text still shows its mark.
+priv fn Setter.close(mut t: Setter) {
+    if t.leads.len() == 0 { return }
+    let l: view Lead = t.leads[t.leads.len() - 1]
+    if l.once != l.rest { t.put(Strip { text: "", tone: [], links: [] }) }
+    t.leads.truncate(t.leads.len() - 1)
+}
+
+/// Bytes `from..to` of `r`, as a line of their own.
+priv fn Strip.part(r: Strip, from: u64, to: u64) -> Strip {
+    let p = Strip { text: r.text[from..to].clone(), tone: [r.tone[j] for j in from..to], links: [] }
+    for k in r.links {
+        if k.to > from && k.from < to { p.links.push(Link { from: std.num.max(k.from, from) - from, to: std.num.min(k.to, to) - from, file: k.file.clone() }) }
+    }
+    p
+}
+
+priv fn Strip.say(mut r: Strip, words: str, tone: u8) {
+    r.text.push(words)
+    for _ in 0..words.len() { r.tone.push(tone) }
+}
+
+/// A line being read: what it says so far, and the marks that are open.
+struct Reader { r: Strip, base: u8, strong: u64 = 0, soft: u64 = 0, link: Option<(u64, str)> = .None }
+
+priv fn Reader.hear(mut d: Reader, e: md.Inline) {
+    let tone = d.base | (if d.strong > 0 { STRONG } else if d.soft > 0 { SOFT } else { 0 }) | (if d.link is .Some(_) { LINK } else { 0 })
+    match e {
+        .Text { text } => d.r.say(std.text.from_utf8_lossy(text), tone)
+        .Html { text } => d.r.say(std.text.from_utf8_lossy(text), tone)
+        .Code { text } => d.r.say(std.text.from_utf8_lossy(text), CODE)
+        .Autolink { text, .. } => d.r.say(std.text.from_utf8_lossy(text), LINK)
+        .Open { tag } => match tag { .Strong => { d.strong += 1 }, .Em => { d.soft += 1 }, .Del => d.r.say("~~", tone) }
+        .Close { tag } => match tag { .Strong => { d.strong -= 1 }, .Em => { d.soft -= 1 }, .Del => d.r.say("~~", tone) }
+        .Link { dest, .. } => { d.link = .Some((d.r.text.len(), std.text.from_utf8_lossy(dest))) }
+        .EndLink => {
+            if d.link is .Some(l) { d.r.links.push(Link { from: l.0, to: d.r.text.len(), file: std.text.strip_prefix(l.1, "./") ?? l.1.clone() }) }
+            d.link = .None
+        }
+        .Image { .. } => {}
+        .EndImage => {}
+        .Break { .. } => d.r.say("\n", 0)
+    }
+}
+
+/// The text of a paragraph, a heading or a table cell.
+priv fn inside(mut inlines: md.Inlines, src: [u8], base: u8, cell: bool) -> Strip {
+    let d = Reader { r: Strip { text: "", tone: [], links: [] }, base }
+    if cell { inlines.parse_cell(src) { e => d.hear(e) } } else { inlines.parse(src) { e => d.hear(e) } }
+    d.r.names()
+    move d.r
+}
+
+/// Turns `[[note name]]`, which Markdown doesn't know, into a link.
+priv fn Strip.names(mut r: Strip) {
+    let from: u64 = 0
+    loop {
+        let a = std.text.find_from(r.text, "[[", from) ?? break
+        let b = std.text.find_from(r.text, "]]", a + 2) ?? break
+        let name = r.text[a + 2..b].clone()
+        if (r.tone[a] & CODE) != 0 || name.len() == 0 || name.contains("\n") || name.contains("[[") { from = a + 2; continue }
+        let q = Strip { text: r.text[0..a].clone(), tone: [r.tone[j] for j in 0..a], links: [] }
+        q.say(name, LINK)
+        q.links = [Link { from: a, to: a + name.len(), file: "$name.md" }]
+        q.text.push(r.text[b + 2..r.text.len()])
+        for j in b + 2..r.text.len() { q.tone.push(r.tone[j]) }
+        for k in r.links { q.links.push(if k.from >= b { Link { from: k.from - 4, to: k.to - 4, file: k.file.clone() } } else { k.clone() }) }
+        from = a + name.len()
+        r = move q
+    }
+}
+
+/// Whether a blank line stands before byte `at`.
+priv fn spaced(src: str, at: u64) -> bool {
+    let (i, rows): (u64, u64) = (at, 0)
+    while i > 0 {
+        let b = src.byte(i - 1)
+        if b == '\n' { rows += 1 } else if b != ' ' && b != '\t' && b != '\r' && b != '>' { break }
+        i -= 1
+    }
+    rows > 1 && i > 0
+}
+
+/// A table in columns when it fits, and otherwise a line for each row.
+priv fn Setter.table(mut t: Setter, mut inlines: md.Inlines, text: [u8], cols: Vec<[u8]>, body: u64) {
+    let rows: Vec<Vec<Strip>> = [[inside(mut inlines, c, STRONG, true) for c in cols]]
+    let from = body
+    while from < text.len {
+        let to = from
+        while to < text.len && text[to] != '\n' { to += 1 }
+        let cells: Vec<md.Span> = []
+        md.split_table_row(text[from..to], mut cells)
+        let row: Vec<Strip> = []
+        for k in 0..std.num.min(cells.len(), cols.len()) { row.push(inside(mut inlines, cells[k].slice(text[from..to]), 0, true)) }
+        rows.push(move row)
+        from = to + 1
+    }
+    let wide: Vec<u64> = [0 for _ in cols]
+    for r in rows { for k in 0..r.len() { wide[k] = std.num.max(wide[k], cells(r[k].text)) } }
+    let all: u64 = 0
+    for w in wide { all += w + 2 }
+    for i in 0..rows.len() {
+        let line = Strip { text: "", tone: [], links: [] }
+        for k in 0..rows[i].len() {
+            let c: view Strip = rows[i][k]
+            let at = line.text.len()
+            line.text.push(c.text)
+            for x in c.tone { line.tone.push(x) }
+            for l in c.links { line.links.push(Link { from: l.from + at, to: l.to + at, file: l.file.clone() }) }
+            if k + 1 == rows[i].len() { continue }
+            if all <= t.room + 2 { for _ in cells(c.text)..wide[k] + 2 { line.say(" ", 0) } } else { line.say(", ", 0) }
+        }
+        line.mark(t.terms, false)
+        t.put(line)
+        if i == 0 && all <= t.room + 2 { t.put(plain(std.text.repeat("─", all - 2), [])) }
+    }
+}
+
+/// Markdown in lines that fit `w`. Long notes stop after 200 lines.
+fn strips(src: str, terms: Vec<str>, w: f32, size: f32) -> Vec<Strip> {
+    let t = Setter { out: [], room: std.num.max(w / (size * EM), 8.0).to_u64(), leads: [], terms: terms.clone() }
+    let end: u64 = 0
+    for _ in 0..200 { end = std.num.min((std.text.find_from(src, "\n", end) ?? src.len()) + 1, src.len()) }
+    let text = src[0..end].clone()
+    md.parse_events(text, .Gfm) { batch, mut inlines =>
+        for i in 0..batch.events.len {
+            let e = batch.events[i]
+            let opens = match e { .EndQuote { .. } | .EndList { .. } | .EndItem => false, _ => true }
+            // Blank lines stay where the note has them.
+            if opens && spaced(text, batch.sources[i].start) && t.out.len() > 0 && t.out[t.out.len() - 1].text.len() > 0 { t.out.push(Strip { text: "", tone: [], links: [] }) }
+            match e {
+                .Quote { count } => { for _ in 0..count { t.leads.push(Lead { once: "│ ", rest: "│ " }) } }
+                .EndQuote { count } | .EndList { count, .. } => { for _ in 0..count { t.close() } }
+                .EndItem => t.close()
+                .Item { kind, task, .. } => {
+                    let mark = match kind { .Bullet => "- ", .Ordered { start } => "$start. " }
+                    match task { .Checked => mark.push("[x] "), .Unchecked => mark.push("[ ] "), .None => {} }
+                    t.leads.push(Lead { rest: std.text.repeat(" ", mark.len()), once: move mark })
+                }
+                .Heading { text, .. } => t.lines(inside(mut inlines, text.slice(batch.text), STRONG, false))
+                .Para { text, .. } => t.lines(inside(mut inlines, text.slice(batch.text), 0, false))
+                .Rule => t.put(plain(std.text.repeat("─", std.num.min(t.room, 24)), []))
+                .Code { text, .. } => {
+                    // Every line as wide as the widest, so the block has a straight edge.
+                    let said = std.text.trim_end(std.text.from_utf8_lossy(text.slice(batch.text)))
+                    let wide: u64 = 0
+                    for l in std.text.split_views(said, "\n") { wide = std.num.max(wide, cells(l.to_owned())) }
+                    for l in std.text.split_views(said, "\n") {
+                        let r = Strip { text: "", tone: [], links: [], fill: wide }
+                        r.say(l.to_owned(), CODE)
+                        r.mark(t.terms, false)
+                        t.put(r)
+                    }
+                }
+                .Raw { text } => {
+                    let r = Strip { text: "", tone: [], links: [] }
+                    r.say(std.text.trim_end(std.text.from_utf8_lossy(text.slice(batch.text))), 0)
+                    t.lines(move r)
+                }
+                .Table { text, layout } => {
+                    let all = text.slice(batch.text)
+                    t.table(mut inlines, all, [batch.columns[k].cell.slice(all) for k in layout.start..layout.end], layout.body)
+                }
+            }
+        }
+    }
+    move t.out
+}
+
+/// Draws one line, a box for each run of the same tone.
+fn strip(mut v: ui.View<Msg>, key: str, r: Strip, size: f32, ink: ui.Color, p: Look) {
+    let lead = std.f32.floor(size * 1.6)
+    v.stack(key, ui.Box { w: .Fixed(cells(r.text).to_f32() * size * EM + 2.0), h: .Fixed(lead) }) { mut v =>
+        let from: u64 = 0
+        let x: f32 = 0.0
+        let k: u64 = 0
+        while from < r.text.len() {
+            let to = from + 1
+            while to < r.text.len() && (r.tone[to] == r.tone[from] || (r.text.byte(to) & 0xC0) == 0x80) { to += 1 }
+            let said = r.text[from..to].clone()
+            let wide = cells(said).to_f32() * size * EM
+            v.row_ix(k, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x } }) { mut v =>
+                let to_note: Option<u64> = .None
+                for l in r.links { if from >= l.from && from < l.to { to_note = l.to_note } }
+                if to_note is .Some(i) { linked(mut v, said, i, wide, lead, size, p) } else { tinted(mut v, said, r.tone[from], wide, lead, size, ink, p) }
+            }
+            x += wide
+            from = to
+            k += 1
+        }
+    }
+}
+
+/// A name that opens its note.
+priv fn linked(mut v: ui.View<Msg>, said: str, i: u64, wide: f32, lead: f32, size: f32, p: Look) {
+    v.stack("link", ui.Box { w: .Fixed(wide + 2.0), h: .Fixed(lead) }) { mut v =>
+        let near = v.is_hovered(v.scope_id().child("b"))
+        hit(mut v, "Open $said", ui.Style { bg: .Some(ui.Color.clear()) }, false, .Open(i))
+        v.col("f", ui.Box { h: .Fill }) { mut v =>
+            v.decorative()
+            word(mut v, "t", said, size, TEXT, if near { p.text } else { p.red })
+        }
+        v.col("u", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { bottom: 1.0 } }) { mut v =>
+            v.decorative()
+            v.rect("l", ui.Box { w: .Fixed(wide), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(if near { p.text } else { p.deep }) }) })
+        }
+    }
+}
+
+priv fn tinted(mut v: ui.View<Msg>, said: str, tone: u8, wide: f32, lead: f32, size: f32, ink: ui.Color, p: Look) {
+    if (tone & HIT) != 0 {
+        // Found words are black on red, like the stamps.
+        v.stack("hit", ui.Box { w: .Fixed(wide + 2.0), h: .Fixed(lead) }) { mut v =>
+            v.col("bg", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("r", ui.Box { w: .Fixed(wide), h: .Fixed(size * 1.35), style: v.style(ui.Style { bg: .Some(p.stamp) }) }) }
+            v.text_box("t", said, .Fixed(wide + 2.0), .Fixed(lead), v.style(ui.Style { font: ui.Font.sized(size, BOLD), color: .Some(p.ground), transition: .Snap }))
+        }
+        return
+    }
+    if (tone & CODE) != 0 {
+        // Code is white on a chip. Red type is kept for what a click opens.
+        v.stack("code", ui.Box { w: .Fixed(wide + 2.0), h: .Fixed(lead) }) { mut v =>
+            v.col("bg", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("r", ui.Box { w: .Fixed(wide), h: .Fixed(size * 1.4), style: v.style(ui.Style { bg: .Some(p.line) }) }) }
+            word(mut v, "t", said, size, TEXT, p.text)
+        }
+        return
+    }
+    let (face, c) = if (tone & (LINK | SOFT)) != 0 { (TEXT, p.text) } else if (tone & STRONG) != 0 { (BOLD, p.text) } else { (TEXT, ink) }
+    v.text_box("t", said, .Fixed(wide + 2.0), .Fixed(lead), v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(c), transition: .Snap }))
+}
+
+/// The first `most` of `lines`.
+fn prose(mut v: ui.View<Msg>, key: str, lines: Vec<Strip>, most: u64, w: f32, size: f32, ink: ui.Color, p: Look) {
+    v.col(key, ui.Box { w: .Fixed(w) }) { mut v =>
+        for i in 0..std.num.min(lines.len(), most) {
+            if lines[i].text.len() == 0 { v.spacer("e${i}", .Fill, .Fixed(8.0)) } else { strip(mut v, "l${i}", lines[i], size, ink, p) }
+        }
+    }
+}

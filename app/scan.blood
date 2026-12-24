@@ -1,0 +1,93 @@
+/// Finding Claude Code's notes and logs on this computer.
+namespace marrow.app
+
+/// Logs past this size are skipped, and counted.
+const MAX_LOG: u64 = 1_000_000_000
+
+pub struct Places { pub claude: str, pub history: str, pub home: str = "" }
+
+pub fn places() -> Places needs { std.sys.Env } fails { NoHome } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let claude = std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? ""
+    if claude.len() == 0 {
+        if home.len() == 0 { fail NoHome {} }
+        claude = "$home/.claude"
+    }
+    Places { claude, history: "$home/.marrow/history.tsv", home }
+}
+
+@derive(Show) pub struct NoHome {}
+
+priv fn listed(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } { std.sys.Fs.list(dir) ?? [] }
+
+priv fn read_text(path: str) -> str needs { std.sys.Fs } {
+    let b = std.sys.Fs.read(path) ?? return ""
+    std.text.from_utf8_lossy(b.view_of())
+}
+
+/// `cleanupPeriodDays` in the user's settings, or 30.
+priv fn keep_days(claude: str) -> u64 needs { std.sys.Fs } {
+    let v = std.json.Value.parse(read_text("$claude/settings.json")) ?? return 30
+    if v.get_view("cleanupPeriodDays") is .Some(d) { d.as_u64() ?? 30 } else { 30 }
+}
+
+priv fn read_note(lib: marrow.Library, project: u64, file: str, path: str) -> marrow.Note needs { std.sys.Fs } {
+    let mtime = try { std.sys.Fs.stat(path)?.modified.ns / 1_000_000_000 } catch { _ => lib.now }
+    marrow.note(project, lib.projects[project].folder, file, read_text(path), mtime)
+}
+
+/// The notes under `dir`, folders inside it included.
+priv fn add_notes(mut lib: marrow.Library, project: u64, dir: str, sub: str) needs { std.sys.Fs } {
+    for e in listed("$dir$sub") {
+        if e.kind is .Dir { add_notes(mut lib, project, dir, "$sub/${e.name}"); continue }
+        if !(e.kind is .File) || !e.name.ends_with(".md") { continue }
+        let file = "$sub/${e.name}"
+        lib.notes.push(read_note(lib, project, file[1..file.len()].clone(), "$dir$file"))
+    }
+}
+
+priv fn add_logs(mut lib: marrow.Library, project: u64, dir: str, helper: bool, mut buf: std.bytes.Bytes) needs { std.sys.Fs } {
+    for e in listed(dir) {
+        let path = "$dir/${e.name}"
+        if e.kind is .Dir {
+            if e.name == "subagents" { add_logs(mut lib, project, path, true, mut buf) }
+            else if e.name != "memory" && !helper && listed("$path/subagents").len() > 0 { add_logs(mut lib, project, "$path/subagents", true, mut buf) }
+            continue
+        }
+        if !(e.kind is .File) || !e.name.ends_with(".jsonl") { continue }
+        let st = std.sys.Fs.stat(path) ?? continue
+        if st.len > MAX_LOG { continue }
+        buf.clear()
+        std.sys.Fs.read_into(path, mut buf) ?? continue
+        let session = std.text.strip_suffix(e.name, ".jsonl") ?? e.name.clone()
+        lib.add_log(project, marrow.read_log(buf.view_of(), session), session, helper)
+    }
+}
+
+/// Everything marrow knows. Notes go in first, so that logs of any project can point at them.
+pub fn scan(at: Places) -> marrow.Library needs { std.sys.Fs, std.sys.Clock } {
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    let lib = marrow.Library.new(now)
+    lib.offset = std.sys.Clock.zone_offset(std.time.Timestamp { ns: now * 1_000_000_000 }) ?? 0
+    lib.keep_days = keep_days(at.claude)
+    lib.home = marrow.folder_of(at.home)
+    let root = "${at.claude}/projects"
+    let folders: Vec<str> = [e.name.clone() for e in listed(root) if e.kind is .Dir]
+    for f in folders {
+        let p = lib.add_project(f)
+        add_notes(mut lib, p, "$root/$f/memory", "")
+    }
+    let buf = std.bytes.Bytes.new()
+    for i in 0..folders.len() { add_logs(mut lib, i, "$root/${folders[i]}", false, mut buf) }
+    lib.add_history(marrow.read_history(read_text(at.history)))
+    lib.finish()
+    lib
+}
+
+/// Saves the history in a folder only this user can open.
+pub fn save(lib: marrow.Library, at: Places) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let slash = std.text.rfind(at.history, "/") ?? return
+    let dir = at.history[0..slash].clone()
+    if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 0o700)? }
+    std.sys.Fs.write_atomic(at.history, marrow.write_history(lib))?
+}

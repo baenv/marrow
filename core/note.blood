@@ -1,0 +1,93 @@
+/// Reading one memory file: its front matter, title and links.
+namespace marrow
+
+/// `key: value` from the front matter at the top of `text`, without quotes. Nested keys count.
+pub fn front(text: str, key: str) -> str {
+    if !text.starts_with("---") { return "" }
+    let first = true
+    for line in std.text.split_views(text, "\n") {
+        let t = std.text.trim(line.to_owned())
+        if first { first = false; continue }
+        if t == "---" { return "" }
+        let head = "$key:"
+        if t.starts_with(head) {
+            let v = std.text.trim(t[head.len()..t.len()].clone())
+            if v.len() >= 2 && (v.starts_with("\"") || v.starts_with("'")) { return v[1..v.len() - 1].clone() }
+            return v
+        }
+    }
+    ""
+}
+
+/// `text` without its front matter.
+pub fn body(text: str) -> str {
+    if !text.starts_with("---\n") { return std.text.trim(text) }
+    let end = std.text.find_from(text, "\n---", 3) ?? return std.text.trim(text)
+    let from = std.num.min(end + 4, text.len())
+    std.text.trim(text[from..text.len()].clone())
+}
+
+pub fn kind_of(file: str, text: str) -> Kind {
+    if file == "MEMORY.md" { return .Index }
+    let k = front(text, "type")
+    if k == "user" { .User } else if k == "feedback" { .Feedback } else if k == "project" { .Project } else if k == "reference" { .Reference } else { .Other }
+}
+
+/// `user_role.md` as `user role`.
+pub fn plain_name(file: str) -> str {
+    let base = std.text.strip_suffix(file, ".md") ?? file.clone()
+    std.text.replace(std.text.replace(base, "_", " "), "-", " ")
+}
+
+pub fn note(project: u64, folder: str, file: str, text: str, mtime: i64) -> Note {
+    let kind = kind_of(file, text)
+    let named = front(text, "name")
+    let title = if kind is .Index { "MEMORY.md" } else { plain_name(if named.len() > 0 { named } else { file }) }
+    let stamp = front(text, "modified")
+    let changed = mtime
+    if stamp.len() > 0 { changed = seconds(stamp) ?? mtime }
+    let lines = std.text.count(text, "\n") + (if text.len() > 0 && !text.ends_with("\n") { 1 } else { 0 })
+    Note {
+        project, title, kind, lines, changed
+        id: "$folder/memory/$file"
+        file: file.clone()
+        about: if kind is .Index { "The list Claude loads when each session starts" } else { front(text, "description") }
+        body: body(text)
+        bytes: text.len()
+        events: []
+    }
+}
+
+pub fn seconds(stamp: str) -> Option<i64> {
+    try { Option.Some(std.time.parse_rfc3339(stamp)?.ns / 1_000_000_000) } catch { _ => .None }
+}
+
+/// Where the part of the index that Claude loads ends.
+pub fn loaded_end(index: str) -> u64 {
+    let lines: u64 = 0
+    for i in 0..index.len() {
+        // Never stop inside a character.
+        if i >= INDEX_BYTES && (index.byte(i) & 0xC0) != 0x80 { return i }
+        if index.byte(i) == '\n' {
+            lines += 1
+            if lines == INDEX_LINES { return i }
+        }
+    }
+    index.len()
+}
+
+/// The `.md` files that the index links to, as `[name](file.md)`, and where each link stands.
+pub fn links(index: str) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    let at: u64 = 0
+    loop {
+        let open = std.text.find_from(index, "](", at) ?? break
+        let end = std.text.find_from(index, ")", open) ?? break
+        let target = index[open + 2..end].clone()
+        if target.ends_with(".md") && !target.contains("://") {
+            out.push((std.text.strip_prefix(target, "./") ?? target.clone(), open))
+        }
+        at = end
+    }
+    out
+}

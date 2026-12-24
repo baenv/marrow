@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>marrow preview</title>
+<meta name="claude:search" content="Preview of marrow, a Mac app that shows what Claude Code remembers about your projects. A grid of red halftone drops shows when each memory note was read over the last month, and each note opens to show its use, its text and whether to keep, fix or check it. The notes here are made up. A memory viewer or memory manager for Claude Code, written in Blood.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  @font-face { font-family:"marrow text"; src:url(fonts/OpenMono-Kinky.ttf) }
+  @font-face { font-family:"marrow bold"; src:url(fonts/OpenMono-Bold.ttf) }
+  @font-face { font-family:"marrow cond"; src:url(fonts/OpenMono-Cond.ttf) }
+  @font-face { font-family:"marrow mark"; src:url(fonts/Marrow-Wordmark.ttf) }
+  :root { color-scheme:dark }
+  * { box-sizing:border-box }
+  body { margin:0; height:100dvh; display:flex; flex-direction:column; background:#0a0a0a; color:#a2a2a2; font:12.5px/1.6 "marrow text",ui-monospace,Menlo,monospace; overflow:hidden }
+  #note { margin:0; padding:8px 28px; border-bottom:1px solid #2a2a2a }
+  @media (max-width:600px) { #note { padding:8px 14px } #note span { display:none } }
+  #surface { position:relative; flex:1; min-height:0; overflow:hidden; user-select:none; -webkit-user-select:none; touch-action:none; outline:none }
+  canvas,#access,#access-overlay,:is(#access,#access-overlay) button { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
+  :is(#access,#access-overlay) button { background:none; border:0; padding:0; color:transparent }
+  :is(#access,#access-overlay) button:focus-visible { outline:2px solid #ff4057; outline-offset:-2px }
+  :is(#access,#access-overlay).pointer-focus button:focus { outline:none }
+  /* The search box: the browser edits it, in marrow's own type. */
+  #surface :is(#access,#access-overlay) input { font:12.5px "marrow text",monospace; color:#fff; caret-color:#ff4057; border-radius:0; padding:0 10px }
+  #surface :is(#access,#access-overlay) input::placeholder { color:#a2a2a2; opacity:1 }
+  #surface :is(#access,#access-overlay) input::selection { background:#dc1f3a; color:#fff }
+  #error { margin:0; padding:16px; color:#ff4057 }
+</style>
+</head>
+<body>
+<p id="note">preview with made-up notes.<span> on your Mac, marrow shows your own.</span></p>
+<div id="surface" data-height="auto" data-capture-scroll="true" role="group" aria-label="marrow">
+  <canvas id="back" aria-hidden="true"></canvas>
+  <canvas id="labels" aria-hidden="true"></canvas>
+  <div id="access"></div>
+</div>
+<p id="error" role="alert" hidden></p>
+<script type="module">
+  // The canvas can only use faces that are already in.
+  await Promise.allSettled(['text', 'bold', 'cond', 'mark'].map(f => document.fonts.load(`16px "marrow ${f}"`)))
+  await import('./ui/host.js')
+</script>
+</body>
+</html>

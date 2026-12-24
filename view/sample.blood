@@ -1,0 +1,88 @@
+/// Made-up notes for the web preview and `marrow --sample`. Nothing here comes from a real log.
+namespace marrow.view
+
+struct Seed { file: str, kind: str, about: str, body: str, age: i64, reads: [i64; 8], asked: str, answer: str }
+
+priv fn seeds() -> Vec<Seed> {
+    [
+        Seed { file: "use_pnpm.md", kind: "feedback", age: 41
+            about: "Use pnpm in this repo, never npm"
+            body: "Use pnpm for every install and script.\n\n**Why:** npm rewrote the lockfile and broke CI once.\n**How to apply:** `pnpm add`, `pnpm test`. Don't create package-lock.json."
+            reads: [1, 2, 0, 3, 1, 2, 4, 2]
+            asked: "add zod to the api package"
+            answer: "Added zod with `pnpm --filter api add zod`. The lockfile changed only for that package." },
+        Seed { file: "test_database.md", kind: "feedback", age: 26
+            about: "Integration tests use a real Postgres, not mocks"
+            body: "Write new database tests against the real instance.\n\n**Why:** mocked queries passed while a migration was broken.\n\n```sh\ndocker compose up db\npnpm test:integration\n```\n\n1. Start the database first. The suite doesn't wait for it, and fails with a timeout.\n2. Install with [[use pnpm]]."
+            reads: [0, 1, 1, 0, 2, 0, 1, 1]
+            asked: "write a test for the refund query"
+            answer: "I wrote it against the test database, since mocks have hidden a broken migration here before." },
+        Seed { file: "role.md", kind: "user", age: 120
+            about: "Product engineer, new to the payments code"
+            body: "Works on product features. Strong in TypeScript, newer to the payments service.\nPrefers short explanations with one example."
+            reads: [1, 0, 1, 1, 0, 1, 0, 1]
+            asked: "how does the ledger settle a refund?"
+            answer: "In short: a refund is a second entry, not an edit. For example, a $20 sale and its refund are two rows that add up to zero." },
+        Seed { file: "checkout_launch.md", kind: "project", age: 52
+            about: "New checkout ships behind a flag"
+            body: "The new checkout is behind `checkout_v2`.\n\n| Shop | New checkout |\n|---|---|\n| Staff | on |\n| Canada | on since *May* |\n| Rest | off |\n\n> Keep the old flow until support signs off."
+            reads: [0, 0, 0, 0, 0, 0, 0, 0], asked: "", answer: "" },
+        Seed { file: "dashboards.md", kind: "reference", age: 33
+            about: "Where the latency dashboards live"
+            body: "Request latency: the API board in Grafana.\nCheck it after changing request handling."
+            reads: [0, 0, 1, 0, 0, 0, 0, 0]
+            asked: "the orders endpoint feels slow, where do I look?"
+            answer: "Start with the API board in Grafana. It splits latency by endpoint." },
+    ]
+}
+
+/// A small library with every kind of advice in it. `now` is in seconds.
+pub fn sample(now: i64) -> marrow.Library {
+    let lib = marrow.Library.new(now)
+    lib.since = now - 31 * marrow.DAY
+    let shop = lib.add_project("-Users-sam-work-shop")
+    let site = lib.add_project("-Users-sam-work-portfolio")
+    lib.projects[shop].called = "shop"
+    lib.projects[site].called = "portfolio"
+    lib.projects[shop].sessions = 38
+    lib.projects[site].sessions = 9
+    let day = marrow.DAY
+
+    let list = "- [Use pnpm](use_pnpm.md): never npm\n- [Test database](test_database.md): real Postgres\n- [Role](role.md): product engineer\n- [Checkout launch](checkout_launch.md): behind a flag\n- [Dashboards](dashboards.md): Grafana\n- [Friday deploys](friday_deploys.md): not after 3 pm\n- [Deploy window](deploy_window.md): not after 3 pm\n"
+    seat(mut lib, shop, "MEMORY.md", list, now - 3 * day, [4, 5, 3, 6, 4, 5, 7, 4], "", "")
+    for s in seeds() {
+        let text = "---\nname: ${std.text.strip_suffix(s.file, ".md") ?? ""}\ndescription: ${s.about}\nmetadata:\n  type: ${s.kind}\n---\n${s.body}\n"
+        seat(mut lib, shop, s.file, text, now - s.age * day, s.reads, s.asked, s.answer)
+    }
+    let rule = "Don't deploy the shop after three in the afternoon on Friday, because nobody is around to watch the error rate over the weekend."
+    seat(mut lib, shop, "friday_deploys.md", "---\ndescription: No deploys late on Friday\ntype: feedback\n---\n$rule\n", now - 24 * day, [0, 0, 1, 0, 0, 1, 0, 0], "ship the banner fix this Friday evening", "I opened the pull request. Friday evening is outside your deploy hours, so I'd release it on Monday.")
+    seat(mut lib, shop, "deploy_window.md", "---\ndescription: No deploys late on Friday\ntype: feedback\n---\n$rule Monday is fine.\n", now - 9 * day, [0, 0, 0, 0, 0, 0, 1, 0], "can we release now?", "Better on Monday. You asked me not to deploy late on Friday.")
+    seat(mut lib, shop, "old_api_keys.md", "---\ndescription: Where the staging keys are kept\ntype: reference\n---\nStaging keys are in the team vault, under Shop.\n", now - 60 * day, [0, 0, 0, 0, 0, 0, 0, 0], "", "")
+
+    seat(mut lib, site, "MEMORY.md", "- [Tone](tone.md): plain words\n- [Photos](photos.md): new\n- [Fonts](fonts.md): system fonts\n", now - 5 * day, [0, 1, 0, 2, 1, 2, 1, 2], "", "")
+    seat(mut lib, site, "tone.md", "---\ndescription: Write the way Sam talks\ntype: user\n---\nShort sentences, plain words, no buzzwords.\nSam reads drafts on a phone.\n", now - 30 * day, [0, 1, 0, 1, 0, 2, 0, 1], "write the about page", "Here's a short version in plain words. It fits one phone screen.")
+    seat(mut lib, site, "photos.md", "---\ndescription: Photos are resized to 1600 px first\ntype: project\n---\nResize photos to 1600 px before adding them.\n", now - 4 * day, [0, 0, 0, 0, 0, 0, 0, 0], "", "")
+    lib.add_gone("-Users-sam-work-portfolio/memory/fonts.md", now - 12 * day)
+    if (lib.notes.find_index { n => n.file == "fonts.md" }) is .Some(i) {
+        lib.notes[i].add(marrow.Event { at: now - 20 * day, act: .Read, session: "f" })
+        lib.notes[i].add(marrow.Event { at: now - 12 * day, act: .Deleted, session: "f" })
+    }
+    lib.finish()
+    lib
+}
+
+priv fn seat(mut lib: marrow.Library, project: u64, file: str, text: str, changed: i64, reads: [i64; 8], asked: str, answer: str) {
+    let n = marrow.note(project, lib.projects[project].folder, file, text, changed)
+    let act: marrow.Act = if n.kind is .Index { .Loaded } else if n.kind is .User { .Recalled } else { .Read }
+    let step = marrow.STEP_DAYS * marrow.DAY
+    let newest: u64 = 0
+    for c in 0..8u64 { if reads[c] > 0 { newest = c } }
+    for c in 0..8u64 {
+        for k in 0..reads[c] {
+            let at = lib.now - (7 - c).to_i64() * step - 7200 - k * 31_000
+            n.add(marrow.Event { at, act, session: "s${c}${k}", asked: if k == 0 && c == newest { asked.clone() } else { "" }, answer: if k == 0 && c == newest { answer.clone() } else { "" } })
+        }
+    }
+    n.add(marrow.Event { at: changed, act: .Saved, session: "w" })
+    lib.notes.push(move n)
+}

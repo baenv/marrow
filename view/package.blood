@@ -1,0 +1,12 @@
+/// marrow's window: the same `draw` and `on` for the Mac app and the web preview.
+Package {
+    name: "marrow.view"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "marrow" }
+        Dep { name: "fuzzy", source: .Blood, caps: [] }
+        Dep { name: "md", source: .Blood, caps: [] }
+        Dep { name: "ui", source: .Blood, caps: [], allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

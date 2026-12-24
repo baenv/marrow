@@ -1,0 +1,202 @@
+/// The panel for one note: the verdict, three numbers, the month, then what it says.
+namespace marrow.view
+
+/// Lines of the note, and of a quote, before "show all".
+const BRIEF: u64 = 7
+const QUOTE: u64 = 3
+
+priv fn kind_word(k: marrow.Kind) -> str {
+    match k {
+        .User => "about you", .Feedback => "correction", .Project => "project work"
+        .Reference => "link", .Index => "index", .Other => "note"
+    }
+}
+
+priv fn act_word(a: marrow.Act) -> str {
+    match a {
+        .Loaded => "loaded with a session", .Read => "Claude opened it", .Recalled => "added to your message"
+        .Saved => "Claude saved it", .Deleted => "Claude deleted it"
+    }
+}
+
+/// `now`, `5h`, `41d`
+fn short(at: i64, now: i64) -> str {
+    let s = std.num.max(now - at, 0)
+    if s < 3600 { "now" } else if s < marrow.DAY { "${s / 3600}h" } else { "${s / marrow.DAY}d" }
+}
+
+/// The verdict as Markdown: its first sentence strong, and the files it names as links.
+fn stress(why: str) -> str {
+    if why.len() == 0 { return "" }
+    let end = (std.text.find(why, ". ") ?? (std.num.max(why.len(), 1) - 1)) + 1
+    let out = "**"
+    let at: u64 = 0
+    for w in std.text.split_views(why, " ") {
+        let word = w.to_owned()
+        let bare = std.text.strip_suffix(std.text.strip_suffix(word, ",") ?? word.clone(), ".") ?? (std.text.strip_suffix(word, ",") ?? word.clone())
+        if at > 0 { out.push(" ") }
+        if bare.ends_with(".md") { out.push("[$bare]($bare)${word[bare.len()..word.len()].clone()}") } else { out.push(word) }
+        at += word.len()
+        if at == end { out.push("**") }
+        at += 1
+    }
+    out
+}
+
+/// One number, large, over what it counts.
+priv fn figure(mut v: ui.View<Msg>, key: str, big: str, small: str, w: f32, ink: ui.Color, p: Look) {
+    v.col(key, ui.Box { w: .Fixed(w) }) { mut v =>
+        // The condensed face has no "×".
+        let times = big.ends_with("×")
+        v.row("n", ui.Box { w: .Fixed(w), h: .Fixed(42.0) }) { mut v =>
+            word(mut v, "t", std.text.replace(big, "×", ""), 33.0, COND, ink)
+            if times { v.col("x", ui.Box { w: .Hug, pad: ui.Insets { top: 14.0 } }) { mut v => word(mut v, "t", "×", 17.0, BOLD, ink) } }
+        }
+        word(mut v, "s", small, 12.0, TEXT, p.dim)
+    }
+}
+
+/// A heading, and what opens the rest of the section.
+priv fn heading(mut v: ui.View<Msg>, key: str, words: str, act: str, msg: Msg, w: f32, p: Look) {
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(50.0), align: .End, pad: ui.Insets { bottom: 6.0 } }) { mut v =>
+        word(mut v, "t", words, 16.0, COND, p.text)
+        v.space()
+        if act.len() > 0 {
+            v.stack("more", ui.Box { w: .Fixed(cells(act).to_f32() * 12.0 * EM + 2.0), h: .Fixed(if v.width() < 720.0 { 44.0 } else { 28.0 }) }) { mut v =>
+                let near = v.is_hovered(v.scope_id().child("b"))
+                hit(mut v, "$act, ${fold(words)}", ui.Style { bg: .Some(ui.Color.clear()) }, false, msg.clone())
+                v.row("f", ui.Box { h: .Fill, align: .End, pad: ui.Insets { bottom: 2.0 } }) { mut v => v.decorative(); word(mut v, "t", act, 12.0, TEXT, if near { p.text } else { p.red }) }
+            }
+        }
+    }
+}
+
+/// Who said it, and the first lines of what they said.
+priv fn quote(mut v: ui.View<Msg>, key: str, who: str, words: str, terms: Vec<str>, most: u64, w: f32, name: ui.Color, p: Look) {
+    v.row(key, ui.Box { w: .Fixed(w) }) { mut v =>
+        v.row("w", ui.Box { w: .Fixed(58.0) }) { mut v => word(mut v, "t", who, 12.5, BOLD, name) }
+        let lines = strips(words, terms, w - 58.0 - 12.5, 12.5)
+        if lines.len() > most { let last = lines[most - 1].text.clone(); lines[most - 1] = plain("${last}…", terms) }
+        prose(mut v, "t", lines, most, w - 58.0, 12.5, if who == "you" { p.text } else { p.dim }, p)
+    }
+}
+
+/// An event in the full list.
+priv fn event(mut v: ui.View<Msg>, i: u64, e: marrow.Event, s: State, terms: Vec<str>, w: f32, p: Look) {
+    let said = e.asked.len() > 0 || e.answer.len() > 0
+    v.col_ix(i, ui.Box { w: .Fixed(w), gap: 6.0, pad: ui.Insets { top: 5.0, bottom: if said { 11.0 } else { 5.0 } } }) { mut v =>
+        v.row("a", ui.Box { w: .Fixed(w) }) { mut v =>
+            word(mut v, "t", act_word(e.act), 12.5, TEXT, if said { p.text } else { p.dim })
+            v.space()
+            word(mut v, "d", marrow.moment(e.at, s.lib.offset), 12.0, TEXT, p.faint)
+        }
+        if e.asked.len() > 0 { quote(mut v, "q", "you", e.asked, terms, 12, w, p.red, p) }
+        if e.answer.len() > 0 { quote(mut v, "c", "Claude", e.answer, terms, 12, w, p.dim, p) }
+    }
+    hline(mut v, "h${i}", p.line)
+}
+
+fn panel(mut v: ui.View<Msg>, s: State, i: u64, w: f32, wide: bool, p: Look) {
+    let n: view marrow.Note = s.lib.notes[i]
+    let edge: f32 = if wide { 26.0 } else { 18.0 }
+    let inner = w - edge * 2.0
+    let gone = n.advice is .Gone
+    let terms = s.terms()
+    v.row("top", ui.Box { w: .Fixed(w), h: .Fixed(52.0), align: .Center, pad: ui.Insets { left: edge, right: edge } }) { mut v =>
+        if wide {
+            line(mut v, "k", "${kind_word(n.kind)} in ${s.lib.projects[n.project].name}", inner - 96.0, 12.0, TEXT, p.dim)
+            v.space()
+        }
+        v.stack("close", ui.Box { w: .Fixed(if wide { 88.0 } else { 100.0 }), h: .Fixed(42.0) }) { mut v =>
+            let near = v.is_hovered(v.scope_id().child("b"))
+            hit(mut v, if wide { "Close" } else { "Back" }, ui.Style { bg: .Some(ui.Color.clear()) }, false, .Close)
+            v.row("f", ui.Box { h: .Fill, align: .Center, gap: 6.0, justify: if wide { .End } else { .Start } }) { mut v =>
+                v.decorative()
+                word(mut v, "t", if wide { "close" } else { "‹ back" }, 12.5, TEXT, if near { p.text } else { p.dim })
+                if wide { word(mut v, "k", "[esc]", 12.5, TEXT, p.faint) }
+            }
+        }
+        if !wide {
+            v.space()
+            line(mut v, "k", "${kind_word(n.kind)} in ${s.lib.projects[n.project].name}", inner - 110.0, 12.0, TEXT, p.dim)
+        }
+    }
+    v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: edge, right: edge } }) { mut v =>
+        v.row("hero", ui.Box { w: .Fixed(inner), align: .Center, gap: 16.0 }) { mut v =>
+            let hit = s.ringing()
+            v.stack("drop${i}", ui.Box { w: .Fixed(84.0), h: .Fixed(84.0) }) { mut v =>
+                v.decorative()
+                drop(mut v, 1 | (i << 8) | ((hit * 60.0).to_u64() << 1), Drop { shape: shape_of(n.kind), lit: n.uses() > 0 && !gone, near: true, dots: 8.2 + hit, pitch: 3.4, w: 84.0, h: 84.0, hit }, p)
+            }
+            v.col("words", ui.Box { w: .Fixed(inner - 100.0), gap: 8.0 }) { mut v =>
+                para(mut v, "t", n.title, inner - 100.0, 25.0, COND, p.text)
+                match n.advice {
+                    .Fix => stamp(mut v, "w", "fix it", 13.0, p)
+                    .Review => word(mut v, "w", "check it", 13.0, BOLD, p.red)
+                    .Keep => word(mut v, "w", "keep it", 13.0, BOLD, p.text)
+                    .Gone => word(mut v, "w", "gone", 13.0, BOLD, p.dim)
+                }
+            }
+        }
+        v.spacer("g0", .Fill, .Fixed(12.0))
+        let why = strips(stress(n.why), [], inner, 13.5)
+        s.wire(mut why, n.project)
+        prose(mut v, "why", why, 9, inner, 13.5, p.dim, p)
+        v.spacer("g1", .Fill, .Fixed(14.0))
+        v.row("figures", ui.Box { w: .Fixed(inner) }) { mut v =>
+            let k = n.uses()
+            let third = inner / 3.0
+            figure(mut v, "uses", "${k}×", if n.kind is .Index { "loaded" } else if k == 1 { "read" } else { "reads" }, third, if k == 0 { p.faint } else { p.text }, p)
+            if n.last_use() is .Some(at) { figure(mut v, "last", short(at, s.lib.now), "since last use", third, p.text, p) } else { figure(mut v, "last", "never", "in ${(s.lib.now - s.lib.since) / marrow.DAY}d of logs", third, p.faint, p) }
+            if !gone { figure(mut v, "changed", short(n.changed, s.lib.now), "since it changed", third, p.text, p) }
+        }
+        v.spacer("g2", .Fill, .Fixed(12.0))
+        let (uses, most) = s.tally(.Some(i))
+        days(mut v, s, uses, std.num.max(most, 3), inner, DAYS.to_f32(), p)
+        if n.body.len() > 0 || n.about.len() > 0 {
+            let size: f32 = 12.5
+            let lines = strips(n.body, terms, inner, size)
+            s.wire(mut lines, n.project)
+            let long = lines.len() > BRIEF + 2
+            heading(mut v, "h1", "WHAT IT SAYS", if !long { "" } else if s.whole { "show less" } else { "show all" }, .Whole, inner, p)
+            if n.about.len() > 0 { prose(mut v, "about", strips(n.about, terms, inner, 13.5), 6, inner, 13.5, p.text, p); v.spacer("g3", .Fill, .Fixed(8.0)) }
+            prose(mut v, "text", lines, if long && !s.whole { BRIEF } else { lines.len() }, inner, size, p.dim, p)
+            if long && !s.whole {
+                let rest: u64 = 0
+                for i in BRIEF..lines.len() { if lines[i].text.len() > 0 { rest += 1 } }
+                word(mut v, "rest", "and ${marrow.count(rest, "more line", "")}", size, TEXT, p.faint)
+            }
+        }
+        if n.events.len() > 0 && !(n.kind is .Index) {
+            let spoken = n.events.find_index { e => e.asked.len() > 0 || e.answer.len() > 0 }
+            // Without words, the last use; without a use, whatever happened last.
+            let used = spoken ?? (n.events.find_index { e => e.act.is_use() } ?? 0)
+            let more = n.events.len() > 1
+            heading(mut v, "h2", if s.log || !n.events[used].act.is_use() { "HISTORY" } else { "LAST USE" }, if !more { "" } else if s.log { "show less" } else { "show all" }, .Log, inner, p)
+            if s.log {
+                hline(mut v, "r3", p.line)
+                for e in 0..std.num.min(n.events.len(), 40) { event(mut v, e, n.events[e], s, terms, inner, p) }
+            } else {
+                let e: view marrow.Event = n.events[used]
+                v.col("last", ui.Box { w: .Fixed(inner), gap: 7.0 }) { mut v =>
+                    word(mut v, "a", "${act_word(e.act)}, ${marrow.ago(e.at, s.lib.now)}", 12.0, TEXT, p.faint)
+                    if e.asked.len() > 0 { quote(mut v, "q", "you", e.asked, terms, QUOTE, inner, p.red, p) }
+                    if e.answer.len() > 0 { quote(mut v, "c", "Claude", e.answer, terms, QUOTE, inner, p.dim, p) }
+                }
+            }
+            if spoken is .Some(_) {
+                v.spacer("g4", .Fill, .Fixed(8.0))
+                para(mut v, "honest", "It came after the note. That doesn't prove the note caused it.", inner, 12.0, TEXT, p.faint)
+            }
+        }
+        v.spacer("g5", .Fill, .Fixed(22.0))
+        hline(mut v, "r4", p.line)
+        v.row("foot", ui.Box { w: .Fixed(inner), h: .Fixed(36.0), align: .Center }) { mut v =>
+            let cost = if gone { "" } else { "${n.tokens()} tokens" }
+            line(mut v, "f", n.file, inner - cells(cost).to_f32() * 7.2 - 16.0, 12.0, TEXT, p.faint)
+            v.space()
+            if !gone { word(mut v, "c", cost, 12.0, TEXT, p.faint) }
+        }
+        v.spacer("end", .Fill, .Fixed(20.0))
+    }
+}

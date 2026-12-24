@@ -1,0 +1,612 @@
+namespace marrow.view
+
+@derive(Copy, Eq) pub enum Tab { All, Used, Unused, Care, Gone }
+
+@derive(Copy, Eq) pub enum Page { Notes, Flow }
+
+/// `Look` goes to the list with a filter on; `Replay` starts or stops it; `Frame` moves the ink on.
+/// `Listen` comes back while the app follows the logs. `Find` and `Kind` narrow every page, `Seek` goes to the search box; `Whole` and `Log` unfold the panel.
+@derive(Eq) pub enum Msg { Project(u64), Show(Tab), Look(Tab), Go(Page), Open(u64), Close, Replay, Frame, Find(str), Kind(Option<marrow.Kind>), Seek, Whole, Log, Clear, Via(marrow.Act), Listen }
+
+pub struct State {
+    pub lib: marrow.Library
+    /// 0 is every project, 1 the first one.
+    pub project: u64 = 0
+    pub page: Page = .Notes
+    pub tab: Tab = .All
+    pub open: Option<u64> = .None
+    /// The search, the kind chosen, and which notes they leave. Empty is every note.
+    pub find: str = ""
+    pub kind: Option<marrow.Kind> = .None
+    pub found: Vec<u8> = []
+    /// Of the used notes, only those Claude opened, or those added to a message.
+    pub via: Option<marrow.Act> = .None
+    /// The panel shows all of the note's text, and all of its uses.
+    pub whole: bool = false
+    pub log: bool = false
+    /// The frame the replay is on.
+    pub replay: Option<u64> = .None
+    /// Hold every effect still.
+    pub still: bool = false
+    /// Frames since the last page, filter or note was chosen.
+    pub age: u64 = REST
+    pub moving: bool = false
+    /// Frames since the flow was opened. It drives the pulse.
+    pub tick: u64 = 0
+    /// The app follows the logs. `fresh` is what it just heard, `news` the last of it.
+    pub live: bool = false
+    pub fresh: Vec<Fresh> = []
+    pub news: Option<(str, marrow.Act, i64)> = .None
+    /// Room to leave at the top for the window's own buttons.
+    pub bar: f32 = 0.0
+}
+
+/// The faces, by slot. `page/ui/render.js` and `app/main.blood` load the files.
+pub const TEXT: u8 = 16
+pub const BOLD: u8 = 17
+pub const COND: u8 = 18
+pub const MARK: u8 = 19
+/// Each face and its file in `page/fonts`.
+pub const FACES: [(u8, str); 4] = [(16, "OpenMono-Kinky.ttf"), (17, "OpenMono-Bold.ttf"), (18, "OpenMono-Cond.ttf"), (19, "Marrow-Wordmark.ttf")]
+
+const FRAME: std.time.Duration = std.time.Duration { ns: 16_000_000 }
+const REST: u64 = 44
+const TABS: [(Tab, str); 5] = [(Tab.All, "all"), (Tab.Used, "used"), (Tab.Unused, "never used"), (Tab.Care, "needs care"), (Tab.Gone, "gone")]
+const SIDE: f32 = 244.0
+const EDGE: f32 = 28.0
+const PANEL: f32 = 404.0
+const ROW: f32 = 46.0
+/// The room a date such as `24 Nov` takes.
+const DATE: f32 = 48.0
+const TALL_ROW: f32 = 78.0
+const PAD: f32 = 40.0
+const LEAD: f32 = 44.0
+const FADE: f32 = 36.0
+
+fn Tab.has(t: Tab, n: marrow.Note) -> bool {
+    match t {
+        .All => !(n.advice is .Gone)
+        .Used => !(n.advice is .Gone) && n.uses() > 0
+        .Unused => !(n.advice is .Gone) && n.uses() == 0
+        .Care => n.advice is .Fix | .Review
+        .Gone => n.advice is .Gone
+    }
+}
+
+fn State.count(s: State, t: Tab) -> u64 {
+    let k: u64 = 0
+    for i in 0..s.lib.notes.len() { if s.lists(t, i) { k += 1 } }
+    k
+}
+
+// Small pieces.
+
+/// One line of type in a box exactly as wide as it is.
+fn word(mut v: ui.View<Msg>, key: str, words: str, size: f32, face: u8, ink: ui.Color) {
+    let em = if face == COND { EM_COND } else { EM }
+    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(ink), transition: .Snap })
+    v.text_box(key, words, .Fixed(cells(words).to_f32() * size * em + 2.0), .Fixed(std.f32.floor(size * 1.5)), st)
+}
+
+/// `words`, cut with "…" when they pass `room` characters.
+fn clip(words: str, room: u64) -> str {
+    if cells(words) <= room { return words.clone() }
+    let k: u64 = 0
+    for i in 0..words.len() {
+        if (words.byte(i) & 0xC0) == 0x80 { continue }
+        if k + 1 == room { return "${std.text.trim_end(words[0..i].clone())}…" }
+        k += 1
+    }
+    words.clone()
+}
+
+/// One line, cut when it can't fit `w`.
+fn line(mut v: ui.View<Msg>, key: str, words: str, w: f32, size: f32, face: u8, ink: ui.Color) {
+    let em = if face == COND { EM_COND } else { EM }
+    word(mut v, key, clip(words, std.num.max(w / (size * em), 4.0).to_u64()), size, face, ink)
+}
+
+/// Text of any length, in lines that fit `w`.
+fn para(mut v: ui.View<Msg>, key: str, words: str, w: f32, size: f32, face: u8, ink: ui.Color) {
+    let em = if face == COND { EM_COND } else { EM }
+    let lines = wrap(words, std.num.max(w / (size * em), 8.0).to_u64())
+    let lead = std.f32.floor(size * (if face == COND { 1.25 } else { 1.6 }))
+    v.col(key, ui.Box { w: .Fixed(w) }) { mut v =>
+        let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(ink), transition: .Snap })
+        for i in 0..lines.len() { v.text_box("l${i}", lines[i], .Fixed(w + 2.0), .Fixed(lead), st) }
+    }
+}
+
+fn hline(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(ink) }) })
+}
+
+/// An invisible button that fills its stack. What it looks like is drawn over it.
+fn hit(mut v: ui.View<Msg>, name: str, st: ui.Style, chosen: bool, move msg: Msg) {
+    v.button_box("b", name, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), corners: .Sharp, ..st }), move msg)
+    v.describe(if chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+}
+
+fn drop(mut v: ui.View<Msg>, rev: u64, d: Drop, p: Look) {
+    let reach = (d.dots + (if d.hit > 0.02 { 5.5 } else { 1.0 })).to_u64()
+    let from = HALF - std.num.min(reach, HALF)
+    let to = HALF + std.num.min(reach, HALF) + 1
+    v.stack("drop", ui.Box { w: .Fixed(d.w), h: .Fixed(d.h) }) { mut v =>
+        for half in 0..2u64 {
+            v.col_rev("ink${half}", rev, ui.Box { w: .Fixed(d.w), h: .Fixed(d.h) }) { mut v =>
+                v.canvas_static("c", ui.Size { w: d.w, h: d.h }) { mut c => print(mut c, d, if half == 0 { from } else { HALF }, if half == 0 { HALF } else { to }, p) }
+            }
+        }
+    }
+}
+
+/// 1 just after a choice, then a quick fade.
+fn State.ringing(s: State) -> f32 { if s.still || s.age >= REST { 0.0 } else { std.f32.exp(0.0 - s.age.to_f32() / 9.0) } }
+
+/// How much of a brush stroke is down.
+fn State.drawn(s: State) -> f32 { if s.still { 1.0 } else { ease((s.age.to_f32() + 2.0) / 14.0) } }
+
+fn empty(mut v: ui.View<Msg>, words: str, h: f32, p: Look) {
+    v.col("empty", ui.Box { h: .Fixed(h), align: .Center, justify: .Center, gap: 14.0 }) { mut v =>
+        drop(mut v, 1, Drop { shape: .Drop, lit: false, near: false, dots: 9.0, pitch: 4.0, w: 84.0, h: 84.0 }, p)
+        let lines = wrap(words, 40)
+        v.col("t", ui.Box { w: .Hug, align: .Center }) { mut v =>
+            for i in 0..lines.len() { word(mut v, "l${i}", lines[i], 13.0, TEXT, p.dim) }
+        }
+    }
+}
+
+// The list.
+
+priv fn dots(uses: u64) -> f32 {
+    if uses == 0 { 4.6 } else if uses == 1 { 6.2 } else if uses < 4 { 7.2 } else { 8.2 }
+}
+
+priv fn advice_word(a: marrow.Advice) -> str {
+    match a { .Keep => "keep", .Fix => "fix", .Review => "check", .Gone => "gone" }
+}
+
+priv fn uses_word(n: marrow.Note) -> str {
+    let k = n.uses()
+    let verb = if n.kind is .Index { "loaded" } else { "read" }
+    if k == 0 { "never read" } else { "$verb ${k}×" }
+}
+
+/// The columns of the list. Without room for a table, the name goes over the steps.
+@derive(Copy) struct Cols { table: bool, name: f32, steps: f32, uses: f32, advice: f32 }
+
+priv fn cols(w: f32) -> Cols {
+    if w < 500.0 { return Cols { table: false, name: 0.0, steps: w, uses: 0.0, advice: 0.0 } }
+    let name = std.num.clamp(w * 0.27, 138.0, 230.0)
+    Cols { table: true, name, steps: w - name - 58.0 - 72.0, uses: 58.0, advice: 72.0 }
+}
+
+/// What to do, loud only when there is something to do.
+priv fn verdict(mut v: ui.View<Msg>, a: marrow.Advice, p: Look) {
+    match a {
+        .Fix => stamp(mut v, "a", "fix", 11.5, p)
+        .Review => word(mut v, "a", "check", 12.5, TEXT, p.red)
+        .Keep | .Gone => word(mut v, "a", advice_word(a), 12.5, TEXT, p.faint)
+    }
+}
+
+priv fn steps(mut v: ui.View<Msg>, s: State, i: u64, w: f32, near: bool, p: Look) {
+    let n: view marrow.Note = s.lib.notes[i]
+    let (uses, saves) = n.steps(s.lib.now)
+    let sw = w / 8.0
+    for c in 0..marrow.STEPS {
+        let step_end = s.lib.now - ((marrow.STEPS - 1 - c).to_i64() * marrow.STEP_DAYS) * marrow.DAY
+        let known = step_end > s.lib.since || uses[c] > 0
+        v.stack_ix(c, ui.Box { w: .Fixed(sw), h: .Fixed(PAD) }) { mut v =>
+            if known {
+                let d = Drop { shape: shape_of(n.kind), lit: uses[c] > 0, near, dots: dots(uses[c]), pitch: 1.75, w: sw, h: PAD }
+                drop(mut v, 1 | (std.num.min(uses[c], 4) << 1) | ((if near { 1u64 } else { 0u64 }) << 4) | ((sw * 4.0).to_u64() << 8) | (i << 32), d, p)
+            }
+            if saves[c] {
+                v.col("saved", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v =>
+                    v.rect("m", ui.Box { w: .Fixed(14.0), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(p.rose) }) })
+                }
+            }
+        }
+    }
+}
+
+/// The name, and under it the words that matched when the name doesn't show them.
+priv fn named(mut v: ui.View<Msg>, n: marrow.Note, terms: Vec<str>, w: f32, ink: ui.Color, p: Look) {
+    if terms.len() == 0 { line(mut v, "t", n.title, w, 13.0, TEXT, ink); return }
+    let why = snippet(n, terms, (w / (12.0 * EM)).to_u64())
+    v.col("t", ui.Box { w: .Fixed(w) }) { mut v =>
+        strip(mut v, "n", plain(clip(n.title, (w / (13.0 * EM)).to_u64()), terms), 13.0, ink, p)
+        if why.len() > 0 { strip(mut v, "y", plain(why, terms), 12.0, p.dim, p) }
+    }
+}
+
+priv fn row(mut v: ui.View<Msg>, s: State, i: u64, terms: Vec<str>, w: f32, p: Look) {
+    let n: view marrow.Note = s.lib.notes[i]
+    let chosen = s.open == .Some(i)
+    let c = cols(w)
+    let why = if c.table || terms.len() == 0 { "" } else { snippet(n, terms, ((w - 20.0) / (12.0 * EM)).to_u64()) }
+    v.stack_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(if c.table { ROW } else if why.len() > 0 { TALL_ROW + 18.0 } else { TALL_ROW }) }) { mut v =>
+        let near = v.is_hovered(v.scope_id().child("b"))
+        let fresh = s.is_fresh(i)
+        let bg = if chosen { p.paper } else if fresh { p.stain } else { ui.Color.clear() }
+        hit(mut v, "${n.title}, ${uses_word(n)}, ${advice_word(n.advice)}", ui.Style { bg: .Some(bg), hover_bg: .Some(if chosen { p.paper } else if fresh { p.stain } else { p.wash }) }, chosen, .Open(i))
+        let ink = if n.advice is .Gone { p.dim } else if chosen || near || fresh { p.text } else { p.body }
+        let k = n.uses()
+        if c.table {
+            v.row("cells", ui.Box { h: .Fill, align: .Center }) { mut v =>
+                v.decorative()
+                v.row("name", ui.Box { w: .Fixed(c.name), align: .Center, pad: ui.Insets { left: 12.0 } }) { mut v => named(mut v, n, terms, c.name - 18.0, ink, p) }
+                v.row("steps", ui.Box { w: .Fixed(c.steps), h: .Fixed(PAD) }) { mut v => steps(mut v, s, i, c.steps, near || chosen || fresh, p) }
+                v.row("uses", ui.Box { w: .Fixed(c.uses), justify: .End }) { mut v => word(mut v, "t", "${k}×", 12.5, TEXT, if k == 0 { p.faint } else { p.body }) }
+                v.row("advice", ui.Box { w: .Fixed(c.advice), justify: .End, pad: ui.Insets { right: 10.0 } }) { mut v => verdict(mut v, n.advice, p) }
+            }
+        } else {
+            v.col("cells", ui.Box { h: .Fill }) { mut v =>
+                v.decorative()
+                v.row("name", ui.Box { h: .Fixed(26.0), align: .Center, gap: 10.0, pad: ui.Insets { left: 8.0, right: 8.0, top: 4.0 } }) { mut v =>
+                    strip(mut v, "t", plain(clip(n.title, ((w - 130.0) / 7.8).to_u64()), terms), 13.0, ink, p)
+                    v.space()
+                    word(mut v, "u", "${k}×", 12.5, TEXT, if k == 0 { p.faint } else { p.body })
+                    v.row("advice", ui.Box { w: .Fixed(44.0), justify: .End }) { mut v => verdict(mut v, n.advice, p) }
+                }
+                if why.len() > 0 { v.row("why", ui.Box { h: .Fixed(18.0), pad: ui.Insets { left: 8.0 } }) { mut v => strip(mut v, "y", plain(why, terms), 12.0, p.dim, p) } }
+                v.row("steps", ui.Box { w: .Fixed(w), h: .Fixed(PAD) }) { mut v => steps(mut v, s, i, w, near || chosen || fresh, p) }
+            }
+        }
+    }
+}
+
+priv fn head(mut v: ui.View<Msg>, key: str, words: str, w: f32, align: ui.TextAlign, ink: ui.Color) {
+    let st = v.style(ui.Style { font: ui.Font.aligned(12.0, TEXT, align), color: .Some(ink) })
+    v.text_box(key, words, .Fixed(w), .Fixed(17.0), st)
+}
+
+priv fn list(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
+    let c = cols(w)
+    let step = c.steps / 8.0
+    // `24 Nov` needs six characters and air. When the steps are narrow only every second one has a date,
+    // and it takes the room of the empty step beside it, still centred on its own.
+    let sparse = step < 50.0
+    let room = if sparse { std.num.min(DATE, step * 2.0) } else { step }
+    let over = if sparse && c.table { std.num.max((room - step) * 0.5, 0.0) } else { 0.0 }
+    v.row("dates", ui.Box { w: .Fixed(w), h: .Fixed(30.0), align: .Center }) { mut v =>
+        v.decorative()
+        if c.table { v.row("n", ui.Box { w: .Fixed(c.name - over), pad: ui.Insets { left: 12.0 } }) { mut v => word(mut v, "t", "note", 12.0, TEXT, p.faint); v.space(); saved(mut v, p); v.spacer("g", .Fixed(8.0), .Fixed(1.0)) } }
+        for k in 0..marrow.STEPS {
+            if sparse && (k % 2 == 1 || k == marrow.STEPS - 2) && k != marrow.STEPS - 1 { continue }
+            let at = s.lib.now - ((marrow.STEPS - 1 - k).to_i64() * marrow.STEP_DAYS + marrow.STEP_DAYS - 1) * marrow.DAY
+            let here = k == marrow.STEPS - 1
+            // Up to the next date, or to "now" after the last one.
+            let span = if here { step + over } else if !sparse { step } else if k == marrow.STEPS - 4 { step * 3.0 } else { step * 2.0 }
+            v.stack_ix(k, ui.Box { w: .Fixed(span), h: .Fixed(17.0) }) { mut v =>
+                head(mut v, "d", if here { "now" } else { marrow.day(at, s.lib.offset) }, if here { step + over * 2.0 } else { room }, .Center, if here { p.red } else { p.faint })
+            }
+        }
+        if c.table {
+            head(mut v, "u", "reads", c.uses, .Right, p.faint)
+            v.row("a", ui.Box { w: .Fixed(c.advice), justify: .End, pad: ui.Insets { right: 10.0 } }) { mut v => word(mut v, "t", "advice", 12.0, TEXT, p.faint) }
+        }
+    }
+    v.stack("grid", ui.Box { h: .Fill }) { mut v =>
+        v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+            let shown: u64 = 0
+            let terms = s.terms()
+            for pi in 0..s.lib.projects.len() {
+                if s.project != 0 && s.project != pi + 1 { continue }
+                let first = true
+                // A search puts the notes named like it first.
+                for k in 0..s.lib.notes.len() * s.ranks() {
+                    let i = k % s.lib.notes.len()
+                    if s.lib.notes[i].project != pi || !s.lists(s.tab, i) || !s.ranked(i, k / s.lib.notes.len()) { continue }
+                    if first && s.project == 0 {
+                        v.row("p${pi}", ui.Box { h: .Fixed(if shown == 0 { 30.0 } else { 46.0 }), align: .End, pad: ui.Insets { left: if c.table { 12.0 } else { 8.0 }, bottom: 5.0 } }) { mut v =>
+                            line(mut v, "t", caps(s.lib.projects[pi].name), w - 90.0, 15.0, COND, p.text)
+                            if shown == 0 && !c.table { v.space(); saved(mut v, p); v.spacer("g", .Fixed(8.0), .Fixed(1.0)) }
+                        }
+                    }
+                    first = false
+                    shown += 1
+                    row(mut v, s, i, terms, w, p)
+                }
+            }
+            if shown == 0 {
+                empty(mut v, empty_words(s), 230.0, p)
+                undo(mut v, s, w, p)
+            }
+            v.spacer("end", .Fill, .Fixed(16.0))
+        }
+    }
+}
+
+priv fn empty_words(s: State) -> str {
+    if s.lib.notes.len() == 0 { return "Claude Code hasn't saved any memory on this computer yet." }
+    if s.narrowed() {
+        let what = if s.found.len() > 0 { "says \"${clip(s.find, 24)}\"" } else { "is of this kind" }
+        let rest = s.count(.All)
+        if rest > 0 && !(s.tab is .All) { return "No note under this tab $what. ${marrow.count(rest, "note", "")} under \"all\"." }
+        return "No note here $what."
+    }
+    match s.tab {
+        .All => "This project has no notes."
+        .Used => "Claude hasn't read any of these yet."
+        .Unused => "Claude has read every note here."
+        .Care => "Nothing to fix here."
+        .Gone => "No note has been deleted since marrow started keeping track."
+    }
+}
+
+/// The way out of a search or a kind that leaves nothing.
+fn undo(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
+    if !s.narrowed() { return }
+    v.row("undo", ui.Box { w: .Fixed(w), h: .Fixed(44.0), justify: .Center }) { mut v =>
+        action(mut v, "clear", if s.found.len() > 0 { "clear search" } else { "show every kind" }, 150.0, .Clear, p)
+    }
+}
+
+/// A button with an edge, for what isn't a filter.
+fn action(mut v: ui.View<Msg>, key: str, words: str, w: f32, move msg: Msg, p: Look) {
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(if v.width() < 720.0 { 44.0 } else { 32.0 }) }) { mut v =>
+        let near = v.is_hovered(v.scope_id().child("b"))
+        hit(mut v, words, ui.Style { bg: .Some(if near { p.wash } else { ui.Color.clear() }), border_w: 1.0, border: .Some(p.edge), hover_border: .Some(p.red) }, false, move msg)
+        v.row("f", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); word(mut v, "t", words, 12.5, TEXT, if near { p.text } else { p.red }) }
+    }
+}
+
+/// The pages: capitals over a brush stroke, or a hairline when not chosen.
+priv fn pages(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
+    v.row("pages", ui.Box { w: .Fixed(w), h: .Fixed(60.0), align: .End, gap: 22.0, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
+        let both: [(Page, str); 2] = [(.Notes, "NOTES"), (.Flow, "FLOW")]
+        for t in both {
+            let here = s.page == t.0
+            let tw = cells(t.1).to_f32() * 17.0 * EM_COND + 2.0
+            v.stack(t.1, ui.Box { w: .Fixed(tw), h: .Fixed(40.0) }) { mut v =>
+                let near = v.is_hovered(v.scope_id().child("b"))
+                hit(mut v, if t.0 is .Notes { "Notes" } else { "Flow" }, ui.Style { bg: .Some(ui.Color.clear()) }, here, .Go(t.0))
+                v.col("f", ui.Box { h: .Fill, justify: .End, gap: 3.0 }) { mut v =>
+                    v.decorative()
+                    word(mut v, "t", t.1, 17.0, COND, if here || near { p.text } else { p.dim })
+                    if here { brush(mut v, "u", tw, s.drawn(), p) } else {
+                        v.col("u", ui.Box { h: .Fixed(5.0), pad: ui.Insets { top: 2.0 } }) { mut v => hline(mut v, "l", if near { p.dim } else { p.line }) }
+                    }
+                }
+            }
+        }
+        v.space()
+        search(mut v, s, std.num.clamp(w * 0.46, 150.0, 260.0), p)
+    }
+}
+
+/// The filters, each with its count in brackets.
+priv fn tabs(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
+    let tight = w < 480.0
+    let size: f32 = if tight { 12.0 } else { 12.5 }
+    let names: Vec<str> = []
+    let tails: Vec<str> = []
+    let full: f32 = 0.0
+    for t in TABS {
+        let k = s.count(t.0)
+        // Flow can ask for the notes that went one way; the tab says so.
+        let used = if s.via is .Some(a) { if a is .Read { "opened" } else { "added" } } else { "used" }
+        let name = if t.0 is .Used { used } else if tight && t.0 is .Unused { "never" } else if tight && t.0 is .Care { "care" } else { t.1 }
+        // A tab with nothing in it stays while it's the one on screen.
+        if t.0 is .Gone && k == 0 && s.tab != t.0 { name = "" }
+        names.push(name.clone())
+        tails.push("[$k]")
+        if name.len() > 0 { full += (cells(name) + cells("$k") + 2).to_f32() * size * EM + 6.0 }
+    }
+    let gap = std.num.clamp((w - full) / 4.0, 2.0, 20.0)
+    v.row("tabs", ui.Box { w: .Fixed(w), h: .Fixed(filters(w)), align: .Center, gap }) { mut v =>
+        for i in 0..TABS.len() {
+            let t = TABS[i]
+            if names[i].len() == 0 { continue }
+            let here = s.tab == t.0
+            let tw = (cells(names[i]) + cells(tails[i])).to_f32() * size * EM + 6.0
+            v.stack(t.1, ui.Box { w: .Fixed(tw), h: .Fill }) { mut v =>
+                let near = v.is_hovered(v.scope_id().child("b"))
+                hit(mut v, "${t.1}, ${s.count(t.0)}", ui.Style { bg: .Some(ui.Color.clear()) }, here, .Show(t.0))
+                v.row("f", ui.Box { h: .Fill, align: .Center, gap: 2.0 }) { mut v =>
+                    v.decorative()
+                    word(mut v, "t", names[i], size, TEXT, if here { p.red } else if near { p.text } else { p.dim })
+                    word(mut v, "k", tails[i], size, TEXT, if here { p.red } else { p.faint })
+                }
+                under(mut v, tw, here, near, s, p)
+            }
+        }
+    }
+}
+
+// The window.
+
+/// The drop and the name, set in the wordmark face.
+priv fn lockup(mut v: ui.View<Msg>, size: f32, p: Look) {
+    let st = v.style(ui.Style { font: ui.Font.sized(size, MARK), color: .Some(p.accent) })
+    v.row("lockup", ui.Box { w: .Fixed(size * 4.15), h: .Fixed(size * 1.2) }) { mut v => v.text_box("t", ".MARROW", .Fixed(size * 4.15), .Fixed(size * 1.2), st) }
+}
+
+priv fn sidebar(mut v: ui.View<Msg>, s: State, p: Look) {
+    let w = SIDE - EDGE
+    v.stack("side", ui.Box { w: .Fixed(SIDE), h: .Fill }) { mut v =>
+        stain(mut v, SIDE, 240.0, p)
+        v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: EDGE, top: 22.0 + s.bar, bottom: 18.0 } }) { mut v =>
+            lockup(mut v, 44.0, p)
+            v.spacer("g0", .Fill, .Fixed(10.0))
+            word(mut v, "l1", "what Claude remembers,", 12.5, TEXT, p.text)
+            v.row("l2", ui.Box { w: .Fixed(w), h: .Fixed(24.0), align: .Center, gap: 7.0 }) { mut v =>
+                word(mut v, "t", "and whether it", 12.5, TEXT, p.text)
+                stamp(mut v, "s", "uses it", 11.5, p)
+            }
+            v.spacer("g1", .Fill, .Fixed(30.0))
+            word(mut v, "h", "PROJECTS", 17.0, COND, p.text)
+            v.spacer("g2", .Fill, .Fixed(6.0))
+            v.stack("fold", ui.Box { h: .Fill }) { mut v =>
+            v.scroll("list", ui.Box { h: .Fill }) { mut v =>
+                for i in 0..s.lib.projects.len() + 1 {
+                    let here = s.project == i
+                    let name = if i == 0 { "all projects" } else { s.lib.projects[i - 1].name.clone() }
+                    let k: u64 = 0
+                    for j in 0..s.lib.notes.len() { if (i == 0 || s.lib.notes[j].project + 1 == i) && s.passes(j) && !(s.lib.notes[j].advice is .Gone) { k += 1 } }
+                    if k == 0 && i != 0 && !here { continue }
+                    v.stack_ix(i, ui.Box { w: .Fixed(w - 6.0), h: .Fixed(28.0) }) { mut v =>
+                        let near = v.is_hovered(v.scope_id().child("b"))
+                        hit(mut v, "$name, $k", ui.Style { bg: .Some(ui.Color.clear()) }, here, .Project(i))
+                        v.row("f", ui.Box { h: .Fill, align: .Center }) { mut v =>
+                            v.decorative()
+                            v.row("m", ui.Box { w: .Fixed(16.0) }) { mut v => if here { word(mut v, "t", "▸", 13.0, TEXT, p.red) } }
+                            line(mut v, "t", name, w - 66.0, 13.0, TEXT, if here || near { p.text } else { p.dim })
+                            v.space()
+                            word(mut v, "k", "$k", 12.5, TEXT, if here { p.text } else { p.faint })
+                        }
+                    }
+                }
+                v.spacer("end", .Fill, .Fixed(FADE))
+            }
+            // The names sink into the ground where the list goes on.
+            v.col("fade", ui.Box { h: .Fill, justify: .End }) { mut v =>
+                v.decorative()
+                for k in 0..6u64 { v.rect("f${k}", ui.Box { h: .Fixed(FADE / 6.0), style: v.style(ui.Style { bg: .Some(p.ground.with_alpha((k + 1).to_f32() / 6.5)) }) }) }
+            }
+            }
+            v.spacer("g3", .Fill, .Fixed(8.0))
+            ear(mut v, s, w, p)
+            v.col("logs", ui.Box { w: .Fixed(w), gap: 4.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
+                let sessions: u64 = 0
+                for q in s.lib.projects { sessions += q.sessions }
+                word(mut v, "a", "${marrow.count(sessions, "session", "")} since ${marrow.day(s.lib.since, s.lib.offset)}", 12.0, TEXT, p.dim)
+                para(mut v, "b", "Claude Code deletes logs after ${marrow.count(s.lib.keep_days, "day", "")}. marrow keeps the dates.", w - 8.0, 12.0, TEXT, p.faint)
+            }
+        }
+    }
+}
+
+/// On a phone the projects are one line: the name, and arrows to the others.
+priv fn stepper(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
+    let n = s.lib.projects.len() + 1
+    v.row("step", ui.Box { w: .Fixed(w), h: .Fixed(44.0), align: .Center, justify: .End }) { mut v =>
+        let name = if s.project == 0 { "all projects" } else { s.lib.projects[s.project - 1].name.clone() }
+        arrow(mut v, "‹", "Previous project", (s.project + n - 1) % n, p)
+        line(mut v, "name", name, w - 88.0, 13.0, TEXT, p.text)
+        arrow(mut v, "›", "Next project", (s.project + 1) % n, p)
+    }
+}
+
+priv fn arrow(mut v: ui.View<Msg>, mark: str, name: str, to: u64, p: Look) {
+    v.stack(name, ui.Box { w: .Fixed(44.0), h: .Fixed(44.0) }) { mut v =>
+        hit(mut v, name, ui.Style { bg: .Some(ui.Color.clear()) }, false, .Project(to))
+        v.row("f", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            word(mut v, "t", mark, 18.0, TEXT, p.red)
+        }
+    }
+}
+
+/// The red mark, and what you can do here.
+priv fn lead(mut v: ui.View<Msg>, act: str, w: f32, p: Look) {
+    v.row("lead", ui.Box { w: .Fixed(w), h: .Fixed(LEAD), align: .Center, gap: 8.0 }) { mut v =>
+        word(mut v, "m", "▸", 12.5, TEXT, p.red)
+        word(mut v, "b", act, 12.5, TEXT, p.text)
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let p = look()
+    let full = v.width()
+    let tall = v.height()
+    let wide = full >= 720.0
+    let beside = full >= 1080.0
+    let open = s.open is .Some(_)
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .Close)
+    v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { cmd: true }, .Seek)
+    v.row("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.ground) }) }) { mut v =>
+        if wide { sidebar(mut v, s, p) }
+        let room = full - (if wide { SIDE } else { 0.0 }) - (if open && beside { PANEL } else { 0.0 })
+        if open && !beside {
+            if s.open is .Some(i) {
+                v.col("solo", ui.Box { w: .Fixed(room), h: .Fill, align: .Center }) { mut v =>
+                    let w = std.num.min(room, 620.0)
+                    v.col("panel", ui.Box { w: .Fixed(w), h: .Fill, pad: ui.Insets { top: if wide { 0.0 } else { s.bar } } }) { mut v => panel(mut v, s, i, w, false, p) }
+                }
+            }
+        } else {
+            let edge: f32 = if wide { EDGE } else { 14.0 }
+            let w = room - edge * 2.0
+            v.col("main", ui.Box { w: .Fixed(room), h: .Fill, pad: ui.Insets { left: edge, right: edge } }) { mut v =>
+                let used: f32 = 60.0
+                if !wide {
+                    used += 56.0 + s.bar
+                    v.spacer("lights", .Fill, .Fixed(s.bar))
+                    v.row("bar", ui.Box { w: .Fixed(w), h: .Fixed(56.0), align: .Center }) { mut v =>
+                        lockup(mut v, 30.0, p)
+                        stepper(mut v, s, w - 30.0 * 4.15, p)
+                    }
+                }
+                pages(mut v, s, w, p)
+                if s.page is .Flow {
+                    let act = if s.replay is .None && s.told() is .Some(t) { clip(t, (w / (12.5 * EM)).to_u64() - 3) } else if s.replay is .Some(_) { "replaying ${marrow.day(s.clock(), s.lib.offset)}" }
+                        else if s.still { "click a note to open it." }
+                        else if s.count(.All) + s.count(.Gone) == 0 { "nothing flows here." }
+                        else if w < 480.0 { "tap a note. busier ones beat faster." } else { "the busier, the faster the beat. click one, or replay the month." }
+                    kinds(mut v, s, w, p)
+                    hline(mut v, "rule", p.line)
+                    lead(mut v, act, w, p)
+                    flow(mut v, s, w, std.num.max(tall - used - filters(w) - 1.0 - LEAD - BARS - 34.0 - 16.0, 220.0), p)
+                    v.spacer("air", .Fill, .Fixed(8.0))
+                    timeline(mut v, s, w, p)
+                } else {
+                    tabs(mut v, s, w, p)
+                    kinds(mut v, s, w, p)
+                    hline(mut v, "rule", p.line)
+                    list(mut v, s, w, p)
+                }
+            }
+            if open {
+                if s.open is .Some(i) {
+                    v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) })
+                    v.col("panel", ui.Box { w: .Fixed(PANEL - 1.0), h: .Fill }) { mut v => panel(mut v, s, i, PANEL - 1.0, true, p) }
+                }
+            }
+        }
+    }
+}
+
+priv fn State.clear(mut s: State) { s.find = ""; s.kind = .None; s.via = .None; s.sift() }
+
+/// Keeps drawing until the ink settles.
+priv fn stir(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.still { s.age = REST; s.replay = .None; return }
+    if !s.moving { s.moving = true; cmds.after(FRAME, .Frame) }
+}
+
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Project(i) => { s.project = i; s.open = .None; s.replay = .None; s.tick = 0; if s.page is .Flow { stir(mut s, mut cmds) } }
+        .Show(t) => { s.tab = t; s.via = .None; s.open = .None; s.age = 0; stir(mut s, mut cmds) }
+        .Look(t) => { s.page = .Notes; s.tab = t; s.via = .None; s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
+        .Via(a) => { s.page = .Notes; s.tab = .Used; s.via = .Some(a); s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
+        // Flow has no chip for the index, so that filter would be stuck on.
+        .Go(page) => { s.page = page; if page is .Flow && s.kind == .Some(.Index) { s.kind = .None }; s.open = .None; s.replay = .None; s.age = 0; s.tick = 0; stir(mut s, mut cmds) }
+        .Open(i) => { s.open = if s.open == .Some(i) { .None } else { .Some(i) }; s.whole = s.find.len() > 0; s.log = false; s.age = 0; stir(mut s, mut cmds) }
+        // Escape backs out one step at a time: the note, the replay, then the search.
+        .Close => {
+            if s.open is .Some(_) { s.open = .None } else if s.replay is .Some(_) { s.replay = .None } else { s.clear() }
+        }
+        .Find(t) => { s.find = move t; s.sift(); s.tick = BLOOM }
+        .Kind(k) => { s.kind = k; s.tick = BLOOM; s.age = 0; stir(mut s, mut cmds) }
+        .Clear => s.clear()
+        .Listen => { cmds.after(LISTEN, .Listen); if s.still { s.fresh = [] } else if s.fresh.len() > 0 { stir(mut s, mut cmds) } }
+        .Seek => cmds.focus(ui.key("root").child("main").child("pages").child("find").child("q"))
+        .Whole => { s.whole = !s.whole }
+        .Log => { s.log = !s.log }
+        .Replay => { s.replay = if s.replay is .None { .Some(0) } else { .None }; stir(mut s, mut cmds) }
+        .Frame => {
+            if s.age < REST { s.age += 1 }
+            if s.replay is .Some(f) { s.replay = if f >= REPLAY + TRAVEL { .None } else { .Some(f + 1) } }
+            if s.page is .Flow { s.tick += 1 }
+            for i in 0..s.fresh.len() { s.fresh[i].age += 1 }
+            s.fresh.retain { f => f.age < LINGER }
+            s.moving = s.age < REST || s.page is .Flow || s.fresh.len() > 0
+            if s.moving { cmds.after(FRAME, .Frame) }
+        }
+    }
+    move cmds
+}

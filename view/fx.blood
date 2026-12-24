@@ -1,0 +1,157 @@
+/// Ink on the page: stamps, brush strokes and the stain behind the name, after blood-lang.org.
+namespace marrow.view
+
+/// The advance of the text faces, in ems. They are monospaced, so widths and line breaks are exact.
+const EM: f32 = 0.6
+const EM_COND: f32 = 0.525
+
+/// Repeatable noise in 0..1.
+priv fn speck(a: u64, b: u64) -> f32 {
+    let n = (a % 9973) * 7919 + (b % 9973) * 104729 + 31
+    ((n % 65521) * (n % 251 + 17) % 1009).to_f32() / 1008.0
+}
+
+/// The same noise, smoothed between whole numbers.
+priv fn mist(x: f32, y: f32) -> f32 {
+    let (fx, fy) = (std.f32.floor(x), std.f32.floor(y))
+    let (i, j) = (fx.to_u64(), fy.to_u64())
+    let (u, v) = (ease(x - fx), ease(y - fy))
+    (speck(i, j) * (1.0 - u) + speck(i + 1, j) * u) * (1.0 - v) + (speck(i, j + 1) * (1.0 - u) + speck(i + 1, j + 1) * u) * v
+}
+
+fn ease(t: f32) -> f32 {
+    let k = ui.clamp01(t)
+    k * k * (3.0 - 2.0 * k)
+}
+
+/// Characters, which is also cells in a monospaced face.
+fn cells(s: str) -> u64 {
+    let k: u64 = 0
+    for i in 0..s.len() { if (s.byte(i) & 0xC0) != 0x80 { k += 1 } }
+    k
+}
+
+/// Upper case for A to Z only. Other letters stay as they are, so byte positions do too.
+fn caps(s: str) -> str { recase(s, 'a', 'A') }
+
+/// Lower case for A to Z only.
+fn fold(s: str) -> str { recase(s, 'A', 'a') }
+
+priv fn recase(s: str, from: u8, to: u8) -> str {
+    let out = ""
+    let kept: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < from || b >= from + 26 { continue }
+        out.push(s[kept..i])
+        out.push_byte((b - from + to) & 0x7F)
+        kept = i + 1
+    }
+    out.push(s[kept..s.len()])
+    out
+}
+
+/// Where the lines of `s` start and end at `cols` characters: after spaces, or inside a word too long for a line.
+fn breaks(s: str, cols: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let start: u64 = 0
+    let gap: u64 = 0
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if (b & 0xC0) == 0x80 { continue }
+        if n >= cols && b != ' ' {
+            let cut = if gap > start { gap } else { i }
+            out.push((start, start + std.text.trim_end(s[start..cut].clone()).len()))
+            start = cut
+            n = cells(s[start..i].clone())
+        }
+        n += 1
+        if b == ' ' { gap = i + 1 }
+    }
+    if start < s.len() { out.push((start, start + std.text.trim_end(s[start..s.len()].clone()).len())) }
+    out
+}
+
+fn wrap(s: str, cols: u64) -> Vec<str> { [s[c.0..c.1].clone() for c in breaks(s, cols)] }
+
+priv fn slab(mut c: ui.canvas.Ctx, x0: f32, x1: f32, y0: f32, y1: f32, ink: ui.Color) {
+    let y = (y0 + y1) * 0.5
+    c.line(ui.canvas.Pt.new(x0, y), ui.canvas.Pt.new(x1, y), ui.canvas.StrokeStyle { width: y1 - y0, ink })
+}
+
+/// A block of red with torn edges.
+priv fn torn(mut c: ui.canvas.Ctx, w: f32, h: f32, seed: u64, ink: ui.Color) {
+    slab(mut c, 2.0, w - 2.0, 2.5, h - 2.5, ink)
+    let cols = std.num.min(((w - 3.0) / 3.0).to_u64(), 90)
+    for i in 0..cols {
+        let x = 1.5 + i.to_f32() * 3.0
+        let up = 2.5 - 2.6 * mist(i.to_f32() * 0.42 + 3.0, seed.to_f32())
+        let down = 2.5 - 2.6 * mist(i.to_f32() * 0.42 + 40.0, seed.to_f32())
+        slab(mut c, x, x + 3.0, up, 3.0, ink)
+        slab(mut c, x, x + 3.0, h - 3.0, h - down, ink)
+    }
+    let rows = ((h - 5.0) / 2.0).to_u64()
+    for j in 0..rows {
+        let y = 2.5 + j.to_f32() * 2.0
+        slab(mut c, 2.0 * speck(j, seed + 5), 2.0, y, y + 2.0, ink)
+        slab(mut c, w - 2.0, w - 2.0 * speck(j, seed + 9), y, y + 2.0, ink)
+    }
+}
+
+/// Black capitals on torn red. It marks the one thing on a line that matters.
+fn stamp(mut v: ui.View<Msg>, key: str, words: str, size: f32, p: Look) {
+    let said = caps(words)
+    let w = cells(said).to_f32() * size * EM + size * 0.95
+    let h = std.f32.floor(size * 1.62)
+    let seed = words.len() * 7 + words.byte(0).to_u64()
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.col_rev("ink", 1 | (seed << 1) | ((w * 4.0).to_u64() << 16), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+            v.canvas_static("c", ui.Size { w, h }) { mut c => torn(mut c, w, h, seed, p.stamp) }
+        }
+        let st = v.style(ui.Style { font: ui.Font.aligned(size, BOLD, .Center), color: .Some(p.ground), transition: .Snap })
+        v.text_box("t", said, .Fixed(w), .Fixed(h), st)
+    }
+}
+
+/// A dry brush stroke `w` wide, of which `drawn` (0..1) is down.
+fn brush(mut v: ui.View<Msg>, key: str, w: f32, drawn: f32, p: Look) {
+    let down = (w * drawn / 3.0).to_u64()
+    v.col_rev(key, 1 | (down << 1) | ((w * 4.0).to_u64() << 16), ui.Box { w: .Fixed(w), h: .Fixed(5.0) }) { mut v =>
+        v.canvas_static("c", ui.Size { w, h: 5.0 }) { mut c =>
+            for i in 0..std.num.min(down, 250) {
+                let at = i.to_f32()
+                let thick = 1.7 + 1.5 * mist(at * 0.23 + 7.0, w)
+                let y = 2.3 + 1.1 * (mist(at * 0.11 + 60.0, w) - 0.5)
+                let x = at * 3.0
+                c.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(std.num.min(x + 3.0, w), y), ui.canvas.StrokeStyle { width: thick, ink: p.accent })
+            }
+        }
+    }
+}
+
+const STAIN_BAND: f32 = 30.0
+
+/// A stain soaking down from the top left corner, printed as a coarse screen.
+fn stain(mut v: ui.View<Msg>, w: f32, h: f32, p: Look) {
+    let bands = (h / STAIN_BAND).to_u64()
+    v.col_rev("stain", 1 | ((w * 4.0).to_u64() << 1), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        for b in 0..bands {
+            v.col_ix(b, ui.Box { w: .Fixed(w), h: .Fixed(STAIN_BAND) }) { mut v =>
+                v.canvas_static("c", ui.Size { w, h: STAIN_BAND }) { mut c =>
+                    let cols = (w / 5.0).to_u64()
+                    for r in 0..6u64 {
+                        let row = b * 6 + r
+                        for i in 0..cols {
+                            let x = (i.to_f32() + (if row % 2 == 0 { 0.25 } else { 0.75 })) * 5.0
+                            let y = row.to_f32() * 5.0 + 2.5
+                            let away = std.f32.sqrt(x * x / (w * w) + y * y / (h * h))
+                            let wet = (1.0 - away) * (0.35 + 1.1 * mist(x / 46.0 + 2.0, y / 62.0 + 5.0)) - 0.12
+                            if wet > 0.05 { dot(mut c, x, y - b.to_f32() * STAIN_BAND, 2.4 * std.f32.sqrt(ui.clamp01(wet)), p.stain) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

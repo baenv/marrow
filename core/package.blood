@@ -1,0 +1,2 @@
+/// Reads Claude Code's memory notes and session logs. Pure: it gets bytes and returns values.
+Package { name: "marrow", version: "0.1.0", caps: [] }

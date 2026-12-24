@@ -1,0 +1,103 @@
+namespace marrow.app
+
+const HELP: str = "marrow: see what Claude Code remembers, and whether it uses it
+
+  marrow            open the window
+  marrow --text     print the notes and the advice here instead
+  marrow --sample   open the window with made-up notes
+
+It reads ~/.claude (or CLAUDE_CONFIG_DIR) and changes nothing there. Claude Code
+deletes its logs after a while, so marrow keeps the dates each note was used in
+~/.marrow/history.tsv. That file never holds your messages.
+"
+
+fn report(lib: marrow.Library) -> str {
+    if lib.notes.len() == 0 { return "Claude Code hasn't saved any memory on this computer yet.\n" }
+    let out = ""
+    for p in 0..lib.projects.len() {
+        let first = true
+        for n in lib.notes {
+            if n.project != p { continue }
+            if first { out.push("${lib.projects[p].name}\n"); first = false }
+            let word = match n.advice { .Keep => "keep ", .Fix => "fix  ", .Review => "check", .Gone => "gone " }
+            out.push("  $word  ${n.file}, used ${marrow.count(n.uses(), "time", "")}\n         ${n.why}\n")
+        }
+    }
+    out
+}
+
+priv fn out(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
+
+/// The fonts in the app bundle, or in the source folder when `marrow` runs from `out/`.
+priv fn font_dir() -> str needs { std.sys.Process, std.sys.Fs } {
+    let me = std.sys.Process.self_path() ?? return ""
+    let bin = me[0..std.text.rfind(me, "/") ?? 0].clone()
+    for dir in ["$bin/../Resources/fonts", "$bin/../page/fonts"] { if std.sys.Fs.exists(dir) ?? false { return dir.clone() } }
+    ""
+}
+
+/// `ui.run` with marrow's own fonts. Given `at`, a second thread follows Claude's files there.
+/// 2 when no window opens.
+priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Clock } {
+    let sh = ui.Window.open(1240.0, 800.0, "marrow", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    for f in marrow.view.FACES { let _ = sh.font(f.0, "$fonts/${f.1}", 0) }
+    let scene = ui.Scene.new<marrow.view.Msg>(1240.0, 800.0)
+    if at is .None { sh.run_with(mut scene, mut state, 16, marrow.view.draw, marrow.view.on); return 0 }
+    let from = at ?? return 0
+    let known = state.lib.clone()
+    let mail = std.hot.box_new_shared<Mail>(Mail {})
+    let desk = Desk { page: move state, mail }
+    desk.page.live = true
+    scope {
+        let job = fork { follow(from, known, mail) }
+        ui.dispatch_with(mut scene, mut desk, .Listen, desk_draw, desk_on)
+        sh.run_with(mut scene, mut desk, 16, desk_draw, desk_on)
+        while std.hot.try_with_box_mut<Mail, bool>(mail, |mut m: Mail| { m.stop = true; true }) is .None { std.sys.Clock.sleep(std.time.millis(1)) }
+        std.tasks.Task.join_ok(move job)
+    }
+    let _ = std.hot.try_box_drop<Mail>(mail)
+    0
+}
+
+/// What the thread that listens leaves for the window: the newest library, or that it can't listen.
+struct Mail { next: Option<marrow.Library> = .None, deaf: bool = false, stop: bool = false }
+
+/// The page, and the handle of its mail.
+struct Desk { page: marrow.view.State, mail: u64 }
+
+priv fn desk_draw(d: Desk, mut v: ui.View<marrow.view.Msg>) { marrow.view.draw(d.page, mut v) }
+
+priv fn desk_on(mut d: Desk, move msg: marrow.view.Msg, move cmds: ui.Cmds<marrow.view.Msg>) -> ui.Cmds<marrow.view.Msg> {
+    if msg is .Listen {
+        // `.None` while the other thread writes: the next time is soon enough.
+        let got = std.hot.try_with_box_mut<Mail, (Option<marrow.Library>, bool)>(d.mail, |mut m: Mail| (std.mem.replace<Option<marrow.Library>>(mut m.next, .None), m.deaf))
+        if got is .Some(g) {
+            if g.1 { d.page.live = false }
+            if g.0 is .Some(lib) { d.page.take(lib.clone()) }
+        }
+    }
+    marrow.view.on(mut d.page, move msg, move cmds)
+}
+
+pub fn main() -> u8 {
+    provide { std.os.Libc, std.tasks.PoolTasks, std.sys.Host, ui.WindowHost } {
+        let args = std.os.args()
+        let has = args.len() > 0
+        if has && (args[0] == "--help" || args[0] == "-h") { out(HELP); return 0 }
+        if has && args[0] != "--text" && args[0] != "--sample" { std.sys.Stdio.eprintln("marrow: unknown option ${args[0]}. Try marrow --help."); return 2 }
+        let real: Option<Places> = .None
+        let lib = if has && args[0] == "--sample" { marrow.view.sample(std.sys.Clock.wall().ns / 1_000_000_000) } else {
+            let at = try { places()? } catch { NoHome {} => { std.sys.Stdio.eprintln("marrow: HOME is not set, so it can't find ~/.claude."); return 2 } }
+            let found = scan(at)
+            try { save(found, at)? } catch { std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("marrow: couldn't save the history to $path: $kind") }
+            real = .Some(at)
+            found
+        }
+        if has && args[0] == "--text" { out(report(lib)); return 0 }
+        let code = window(marrow.view.State { lib: move lib, bar: 20.0 }, font_dir(), real)
+        if code != 0 { std.sys.Stdio.eprintln("marrow: couldn't open a window. marrow --text prints the same notes here.") }
+        code
+    }
+}

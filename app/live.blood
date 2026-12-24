@@ -1,0 +1,161 @@
+/// Following Claude Code while it works: which files changed, and what that says about the notes.
+namespace marrow.app
+
+/// A log that has been read, and up to where. Logs only grow, so the rest is all that is new.
+struct Tail { path: str, seen: u64, waiting: bool }
+
+pub struct Ear {
+    pub at: Places
+    /// The `projects` folder as the system names it, without links on the way.
+    pub root: str
+    priv tails: Vec<Tail>
+}
+
+@derive(Eq) enum Heard { Note { folder: str, file: str }, Log { folder: str, session: str, helper: bool }, Folder, Nothing }
+
+pub fn Ear.new(at: Places) -> Ear needs { std.sys.Fs } {
+    let root = "${at.claude}/projects"
+    Ear { at: at.clone(), root: std.sys.Fs.resolve(root) ?? root, tails: [] }
+}
+
+/// What a path below `root` holds. The watcher may spell the root in another case, so only its length counts.
+fn sort_out(root: str, path: str) -> Heard {
+    if path.len() <= root.len() + 1 || path.byte(root.len()) != '/' { return .Nothing }
+    let rest = path[root.len() + 1..path.len()].clone()
+    let cut = std.text.find(rest, "/") ?? return .Folder
+    let folder = rest[0..cut].clone()
+    let file = rest[cut + 1..rest.len()].clone()
+    if file == "memory" { return .Folder }
+    if file.starts_with("memory/") { return if file.ends_with(".md") { .Note { folder, file: file[7..file.len()].clone() } } else { .Nothing } }
+    let whole = std.text.strip_suffix(file, ".jsonl") ?? return .Nothing
+    let slash = std.text.rfind(whole, "/") ?? return .Log { folder, session: whole, helper: false }
+    if !whole[0..slash].ends_with("subagents") { return .Nothing }
+    .Log { folder, session: whole[slash + 1..whole.len()].clone(), helper: true }
+}
+
+/// Where the last whole line in `b` ends. The line after it may still be on its way.
+priv fn whole_lines(b: [u8]) -> u64 {
+    let n = b.len()
+    while n > 0 && b[n - 1] != '\n' { n -= 1 }
+    n
+}
+
+/// The bytes of `path` from `at` on.
+priv fn rest_of(path: str, at: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.read_exact_at(fd, at, len - at)?
+}
+
+/// Whether a log says something new about a note. Most lines don't, and cost one short read.
+priv fn Ear.worth(mut ear: Ear, path: str) -> bool needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat(path) ?? return false
+    if st.len > MAX_LOG { return false }
+    let i = ear.tails.find_index { t => t.path == path } ?? return true
+    if ear.tails[i].waiting || st.len < ear.tails[i].seen { return true }
+    let more = rest_of(path, ear.tails[i].seen, st.len) ?? return false
+    let end = whole_lines(more)
+    if std.bytes.find(more, 0, end, "/memory/") < end { return true }
+    ear.tails[i].seen += end
+    false
+}
+
+priv fn Ear.read(mut ear: Ear, mut lib: marrow.Library, project: u64, path: str, session: str, helper: bool) needs { std.sys.Fs } {
+    let buf = std.bytes.Bytes.new()
+    std.sys.Fs.read_into(path, mut buf) ?? return
+    let log = marrow.read_log(buf.view_of(), session)
+    // Claude's words come some lines after the read. Until then, look again.
+    let waiting = log.hits.len() > 0 && log.hits[log.hits.len() - 1].event.answer.len() == 0
+    let seen = whole_lines(buf.view_of())
+    ear.tails.retain { t => t.path != path }
+    ear.tails.push(Tail { path: path.clone(), seen, waiting })
+    lib.add_log(project, move log, session, helper)
+}
+
+priv fn project_of(mut lib: marrow.Library, folder: str) -> u64 { lib.projects.find_index { p => p.folder == folder } ?? lib.add_project(folder) }
+
+/// The library after `paths` changed, or `.None` when that says nothing about any note.
+pub fn Ear.hear(mut ear: Ear, old: marrow.Library, paths: Vec<str>) -> Option<marrow.Library> needs { std.sys.Fs, std.sys.Clock } {
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    let next: Option<marrow.Library> = .None
+    for path in paths {
+        let what = sort_out(ear.root, path)
+        match what {
+            .Nothing => continue
+            // A new folder says nothing yet: its files are heard one by one.
+            .Folder => if std.sys.Fs.exists(path) ?? true { continue }
+            .Log { .. } => if !ear.worth(path) { continue }
+            .Note { .. } => ()
+        }
+        let lib = next ?? old.clone()
+        lib.now = now
+        match what {
+            .Note { folder, file } => {
+                let p = project_of(mut lib, folder)
+                if std.sys.Fs.exists(path) ?? false { lib.put_note(read_note(lib, p, file, path)) } else { lib.drop_note("$folder/memory/$file") }
+            }
+            .Log { folder, session, helper } => {
+                let p = project_of(mut lib, folder)
+                ear.read(mut lib, p, path, session, helper)
+            }
+            // One that went takes its notes with it.
+            .Folder => {
+                let below = "${path[ear.root.len() + 1..path.len()].clone()}/"
+                for id in [n.id.clone() for n in lib.notes if n.id.starts_with(below) && !(n.advice is .Gone)] { lib.drop_note(id) }
+            }
+            .Nothing => ()
+        }
+        next = .Some(move lib)
+    }
+    let lib = next ?? return .None
+    lib.finish()
+    .Some(move lib)
+}
+
+/// Reads everything again, for when changes were missed.
+pub fn Ear.again(mut ear: Ear) -> marrow.Library needs { std.sys.Fs, std.sys.Clock } {
+    ear.tails = []
+    scan(ear.at)
+}
+
+/// Leaves something in the window's mail. False when the window is closing.
+priv fn post(mail: u64, next: Option<marrow.Library>, deaf: bool) -> bool needs { std.sys.Clock } {
+    loop {
+        let open = std.hot.try_with_box_mut<Mail, bool>(mail, |mut m: Mail| {
+            if next is .Some(_) { m.next = next.clone() }
+            m.deaf = deaf
+            !m.stop
+        })
+        if open is .Some(yes) { return yes }
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+}
+
+/// Listens until the window closes. Every change goes on screen and in the history.
+pub fn follow(at: Places, known: marrow.Library, mail: u64) needs { std.os.Libc, std.sys.Fs, std.sys.Clock } {
+    let ear = Ear.new(at)
+    let lib = known.clone()
+    let opened = try { Option.Some(watch.Watch.open(watch.Config.new())?) } catch { std.sys.IoError { .. } => .None }
+    match move opened {
+        .None => { let _ = post(mail, .None, true) }
+        .Some(w) => {
+            let deaf = w.attach(ear.root) is .None
+            while post(mail, .None, deaf) && !deaf {
+                let batch: Vec<watch.Event> = []
+                let missed: Vec<watch.Overflow> = []
+                let _ = w.next_batch(mut batch, 250) ?? { deaf = true; 0 }
+                let next = if w.take_overflow(mut missed) > 0 { Option.Some(ear.again()) } else if batch.len() > 0 { ear.hear(lib, [e.path.clone() for e in batch]) } else { Option<marrow.Library>.None }
+                if next is .Some(new) {
+                    lib = new.clone()
+                    save(lib, ear.at) ?? ()
+                    let _ = post(mail, .Some(lib.clone()), deaf)
+                    continue
+                }
+                // Keeps "2 hours ago" true in a window that stays open.
+                let now = std.sys.Clock.wall().ns / 1_000_000_000
+                if now - lib.now >= 60 { lib.now = now; let _ = post(mail, .Some(lib.clone()), deaf) }
+            }
+            watch.Watch.close(move w)
+        }
+    }
+}

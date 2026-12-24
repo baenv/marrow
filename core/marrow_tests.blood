@@ -1,0 +1,173 @@
+namespace marrow
+
+const NOW: i64 = 1_798_100_000
+
+fn log_line(kind: str, body: str, at: str) -> str { "{\"type\":\"$kind\",\"timestamp\":\"$at\",\"cwd\":\"/Users/b/work/shop\",\"message\":{\"role\":\"$kind\",\"content\":[$body]}}\n" }
+fn say_text(t: str) -> str { "{\"type\":\"text\",\"text\":\"$t\"}" }
+fn tool(name: str, input: str) -> str { "{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"$name\",\"input\":{$input}}" }
+
+const DIR: str = "/Users/b/.claude/projects/-Users-b-work-shop/memory"
+
+test "a log gives the question, the read and the answer" {
+    let log = ""
+    log.push(log_line("user", say_text("Which package manager?"), "2026-12-20T08:00:00.000Z"))
+    log.push(log_line("assistant", tool("Read", "\"file_path\":\"$DIR/pnpm.md\""), "2026-12-20T08:00:05.000Z"))
+    log.push(log_line("user", "{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"content\":\"$DIR/pnpm.md says pnpm\"}", "2026-12-20T08:00:06.000Z"))
+    log.push(log_line("assistant", say_text("Use pnpm,\\nnot npm."), "2026-12-20T08:00:09.000Z"))
+    let l = read_log(log, "s1")
+    assert l.cwd == "/Users/b/work/shop"
+    assert l.hits.len() == 1
+    assert l.hits[0].id == "-Users-b-work-shop/memory/pnpm.md"
+    assert l.hits[0].event.act == .Read
+    assert l.hits[0].event.asked == "Which package manager?"
+    assert l.hits[0].event.answer == "Use pnpm, not npm."
+}
+
+test "notes that Claude Code adds by itself count as recalled" {
+    let line = "{\"type\":\"attachment\",\"timestamp\":\"2026-12-20T08:00:00.000Z\",\"attachment\":{\"type\":\"relevant_memories\",\"memories\":[{\"path\":\"$DIR/a.md\",\"content\":\"x\"},{\"path\":\"$DIR/b.md\",\"content\":\"y\"}]}}\n"
+    let l = read_log(line, "s")
+    assert l.hits.len() == 2 && l.hits[1].event.act == .Recalled
+}
+
+fn act(c: str) -> Act { read_log(log_line("assistant", tool("Bash", "\"command\":\"$c\""), "2026-12-20T08:00:00Z"), "s").hits[0].event.act }
+
+test "shell commands: reading, writing and deleting" {
+assert act("cat $DIR/a.md") == .Read
+    assert act("echo hi > $DIR/a.md") == .Saved
+    assert act("rm $DIR/a.md") == .Deleted
+}
+
+test "broken lines and other memory folders are skipped" {
+    let l = read_log("{\"tool_use\" /memory/ oops\n", "s")
+    assert l.hits.len() == 0
+    assert note_ids("/work/src/memory/pool.md").len() == 0
+    assert note_ids("cat ~/.claude/projects/-a/memory/x.md; ls").len() == 1
+    assert read_log("", "s").hits.len() == 0
+}
+
+test "front matter" {
+    let text = "---\nname: use-pnpm\ndescription: \"Use pnpm here\"\nmetadata:\n  type: feedback\n  modified: 2026-12-01T00:00:00Z\n---\nAlways pnpm.\n"
+    let n = note(0, "-p", "use_pnpm.md", text, 5)
+    assert n.title == "use pnpm" && n.about == "Use pnpm here" && n.kind == .Feedback
+    assert n.body == "Always pnpm."
+    assert n.changed == 1_796_083_200
+    assert note(0, "-p", "x.md", "", 5).changed == 5
+}
+
+test "the index stops at 200 lines or 25 KB, never inside a character" {
+    assert loaded_end(std.text.repeat("a\n", 300)) == 399
+    assert loaded_end("short") == 5
+    let wide = loaded_end(std.text.repeat("ữ", 10_000))
+    assert wide % 3 == 0 && wide >= INDEX_BYTES
+}
+
+fn library(index: str) -> Library {
+    let lib = Library.new(NOW)
+    let p = lib.add_project("-p")
+    lib.since = NOW - 30 * DAY
+    lib.notes.push(note(p, "-p", "MEMORY.md", index, NOW))
+    lib
+}
+
+fn advice_of(lib: Library, file: str) -> Advice {
+    for n in lib.notes { if n.file == file { return n.advice } }
+    .Gone
+}
+
+test "advice" {
+    let lib = library("- [A](a.md)\n- [B](b.md)\n- [C](c.md)\n- [D](d.md)\n- [E](e.md)\n")
+    let same = "Deploy the staging server through Fly with the release script before every Friday demo meeting"
+    lib.notes.push(note(0, "-p", "a.md", "used and recent", NOW - 20 * DAY))
+    lib.notes.push(note(0, "-p", "b.md", "never read", NOW - 20 * DAY))
+    lib.notes.push(note(0, "-p", "c.md", same, NOW - 20 * DAY))
+    lib.notes.push(note(0, "-p", "d.md", "$same again", NOW - 20 * DAY))
+    lib.notes.push(note(0, "-p", "e.md", "old", NOW - 200 * DAY))
+    lib.notes.push(note(0, "-p", "f.md", "not listed", NOW))
+    lib.notes[1].add(Event { at: NOW - DAY, act: .Read, session: "s" })
+    lib.notes[5].add(Event { at: NOW - DAY, act: .Read, session: "s" })
+    lib.finish()
+    assert advice_of(lib, "MEMORY.md") == .Keep
+    assert advice_of(lib, "a.md") == .Keep
+    assert advice_of(lib, "b.md") == .Review
+    assert advice_of(lib, "c.md") == .Fix && advice_of(lib, "d.md") == .Fix
+    assert advice_of(lib, "e.md") == .Review
+    assert advice_of(lib, "f.md") == .Fix
+    assert lib.notes[0].kind == .Index
+}
+
+test "an index that is too long, and notes past its end" {
+    let index = "${std.text.repeat("- line\n", 200)}- [Late](late.md)\n"
+    let lib = library(index)
+    lib.notes.push(note(0, "-p", "late.md", "x", NOW))
+    lib.finish()
+    assert advice_of(lib, "MEMORY.md") == .Fix && advice_of(lib, "late.md") == .Fix
+    assert !lib.notes[1].listed && lib.notes[0].listed
+    let broken = library("- [X](x.md)")
+    broken.finish()
+    assert broken.notes[0].why.contains("x.md")
+}
+
+test "history survives the logs, without your words" {
+    let lib = library("- [A](a.md)")
+    lib.notes.push(note(0, "-p", "a.md", "x", NOW))
+    lib.notes[1].add(Event { at: NOW - 60 * DAY, act: .Read, session: "s", asked: "secret question", answer: "secret answer" })
+    let saved = write_history(lib)
+    assert !saved.contains("secret")
+    // Later: the log is gone and so is the note.
+    let next = library("")
+    next.add_history(read_history(saved))
+    next.add_history(read_history(saved))
+    next.finish()
+    assert next.notes.len() == 2
+    assert next.notes[1].advice == .Gone && next.notes[1].uses() == 1
+    assert next.since == NOW - 60 * DAY
+}
+
+test "sessions load the index, helpers don't" {
+    let lib = library("")
+    lib.add_log(0, Log { cwd: "/w/shop", start: NOW - DAY, hits: [] }, "s1", false)
+    lib.add_log(0, Log { cwd: "/w/shop", start: NOW - DAY, hits: [] }, "s2", true)
+    lib.add_log(0, Log { cwd: "/w/shop", start: NOW - DAY, hits: [] }, "s1", false)
+    lib.finish()
+    assert lib.projects[0].sessions == 1 && lib.projects[0].name == "shop" && lib.logs == 2
+    assert lib.notes[0].uses() == 1
+}
+
+test "dates and steps" {
+    assert day(1_798_100_000, 0) == "24 Dec"
+    assert step_of(NOW, NOW) == .Some(7) && step_of(NOW - 4 * DAY, NOW) == .Some(6) && step_of(NOW - 40 * DAY, NOW) is .None
+    assert ago(NOW - DAY, NOW) == "1 day ago" && ago(NOW - 5 * DAY, NOW) == "5 days ago"
+}
+
+test "projects without logs keep their name, or show their path" {
+    assert folder_of("/Users/b.c/a_b") == "-Users-b-c-a-b"
+    let lib = Library.new(NOW)
+    lib.home = folder_of("/Users/b")
+    for f in ["-Users-b-work-console-tools", "-Users-b-play-tools", "-Users-b-one-api", "-Users-b-two-api", "-opt-x"] { let _ = lib.add_project(f) }
+    lib.add_log(0, Log { cwd: "/Users/b/work/console-tools", start: NOW, hits: [] }, "s", false)
+    lib.add_log(2, Log { cwd: "/Users/b/one/api", start: NOW, hits: [] }, "s", false)
+    lib.add_log(3, Log { cwd: "/Users/b/two/api", start: NOW, hits: [] }, "s", false)
+    lib.finish()
+    let names = [p.name.clone() for p in lib.projects]
+    assert names == ["console-tools", "play-tools", "one-api", "two-api", "opt-x"]
+    // Later the logs are gone. The history still knows the names.
+    let next = Library.new(NOW)
+    next.home = lib.home.clone()
+    for p in lib.projects { let _ = next.add_project(p.folder) }
+    next.add_history(read_history(write_history(lib)))
+    next.finish()
+    assert next.projects[0].name == "console-tools" && next.projects[2].name == "one-api"
+}
+
+test "a note that changes keeps its uses, and one that goes is gone" {
+    let lib = library("- [A](a.md)")
+    lib.notes.push(note(0, "-p", "a.md", "old", NOW))
+    lib.notes[1].add(Event { at: NOW, act: .Read, session: "s" })
+    lib.put_note(note(0, "-p", "a.md", "new", NOW))
+    lib.put_note(note(0, "-p", "b.md", "more", NOW))
+    lib.finish()
+    assert lib.notes.len() == 3 && lib.notes[1].body == "new" && lib.notes[1].uses() == 1
+    lib.drop_note("-p/memory/a.md")
+    lib.finish()
+    assert advice_of(lib, "a.md") == .Gone && lib.notes[0].advice == .Fix
+}

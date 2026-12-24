@@ -1,0 +1,17 @@
+/// marrow: a window onto Claude Code's memory. It only reads Claude's files; the one file it
+/// writes is its own history.
+Package {
+    name: "marrow.app"
+    version: "0.1.0"
+    entry: "marrow.app.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    test_caps: [.Clock, .Env, .Fs, .Stdio]
+    // For `std.os.Libc`, which the watcher waits with. It names no foreign function of marrow's own.
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "marrow" }
+        Dep { name: "marrow.view" }
+        Dep { name: "watch", source: .Blood, caps: [.Clock, .Env, .Fs], allow_ffi: true }
+        Dep { name: "ui", source: .Blood, caps: [], allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

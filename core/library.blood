@@ -1,0 +1,114 @@
+/// Putting files, logs and history together.
+namespace marrow
+
+pub fn Library.new(now: i64) -> Library { Library { projects: [], notes: [], now, since: now } }
+
+pub fn Library.add_project(mut lib: Library, folder: str) -> u64 {
+    lib.projects.push(Project { folder: folder.clone(), name: lib.path_name(folder) })
+    lib.projects.len() - 1
+}
+
+/// `path` as Claude Code names its folder: a hyphen for all but letters and digits.
+pub fn folder_of(path: str) -> str {
+    let out = ""
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if (b & 0xC0) == 0x80 { continue }
+        let kept = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        if kept { out.push(path[i..i + 1]) } else { out.push("-") }
+    }
+    out
+}
+
+/// The path below the home folder, for a project no log names. The folder name turns `/` and `-` into
+/// the same hyphen, so `work-console-tools` says all that is known.
+priv fn Library.path_name(lib: Library, folder: str) -> str {
+    let rest = if lib.home.len() > 0 { std.text.strip_prefix(folder, "${lib.home}-") ?? folder.clone() } else { folder.clone() }
+    let from: u64 = 0
+    while from < rest.len() && rest.byte(from) == '-' { from += 1 }
+    if from < rest.len() { rest[from..rest.len()].clone() } else { folder.clone() }
+}
+
+/// Names each project after its folder, and two of the same name after their paths.
+priv fn Library.name_projects(mut lib: Library) {
+    for p in 0..lib.projects.len() {
+        let twin = false
+        for q in 0..lib.projects.len() { if q != p && lib.projects[p].called.len() > 0 && lib.projects[q].called == lib.projects[p].called { twin = true } }
+        lib.projects[p].name = if twin || lib.projects[p].called.len() == 0 { lib.path_name(lib.projects[p].folder) } else { lib.projects[p].called.clone() }
+    }
+}
+
+priv fn Library.find(lib: Library, id: str) -> Option<u64> { lib.notes.find_index { n => n.id == id } }
+
+/// `helper` marks the log of a subagent, which isn't a session of its own.
+pub fn Library.add_log(mut lib: Library, project: u64, move log: Log, session: str, helper: bool) {
+    let key = "${lib.projects[project].folder}/$session"
+    let fresh = !lib.heard.contains(key)
+    if fresh { lib.logs += 1; lib.heard.push(key) }
+    if log.start > 0 && log.start < lib.since { lib.since = log.start }
+    if !helper {
+        if fresh { lib.projects[project].sessions += 1 }
+        let base = std.text.rfind(log.cwd, "/") ?? log.cwd.len()
+        if base + 1 < log.cwd.len() { lib.projects[project].called = log.cwd[base + 1..log.cwd.len()].clone() }
+        let index = "${lib.projects[project].folder}/memory/MEMORY.md"
+        if lib.find(index) is .Some(i) {
+            if log.start > 0 { lib.notes[i].add(Event { at: log.start, act: .Loaded, session: session.clone() }) }
+        }
+    }
+    for h in log.hits {
+        if lib.find(h.id) is .Some(i) { lib.notes[i].add(h.event.clone()) } else if h.event.act is .Saved | .Deleted {
+            // Saved in a log but no longer on disk.
+            lib.add_gone(h.id, h.event.at)
+            if lib.find(h.id) is .Some(i) { lib.notes[i].add(h.event.clone()) }
+        }
+    }
+}
+
+const GONE: str = "It's no longer on disk. marrow only knows when it was used."
+
+/// A note that used to exist.
+pub fn Library.add_gone(mut lib: Library, id: str, last: i64) {
+    let cut = std.text.find(id, "/memory/") ?? return
+    let folder = id[0..cut].clone()
+    let p = lib.projects.find_index { p => p.folder == folder } ?? lib.add_project(folder)
+    let file = id[cut + 8..id.len()].clone()
+    let n = note(p, folder, file, "", last)
+    n.advice = .Gone
+    n.why = GONE
+    lib.notes.push(move n)
+}
+
+/// Puts a note that was just written in place of what was known of it, and keeps its uses.
+pub fn Library.put_note(mut lib: Library, move n: Note) {
+    if lib.find(n.id) is .Some(i) { n.events = lib.notes[i].events.clone(); lib.notes[i] = move n } else { lib.notes.push(move n) }
+}
+
+/// Marks a note whose file just went.
+pub fn Library.drop_note(mut lib: Library, id: str) {
+    let i = lib.find(id) ?? return
+    lib.notes[i].advice = .Gone
+    lib.notes[i].changed = lib.now
+    lib.notes[i].why = GONE
+}
+
+pub fn Library.add_history(mut lib: Library, move h: History) {
+    for s in h.seen { if lib.find(s.0) is .None { lib.add_gone(s.0, s.1) } }
+    for c in h.called { for p in 0..lib.projects.len() { if lib.projects[p].folder == c.0 && lib.projects[p].called.len() == 0 { lib.projects[p].called = c.1.clone() } } }
+    for e in h.events {
+        if e.event.at < lib.since { lib.since = e.event.at }
+        if lib.find(e.id) is .Some(i) { lib.notes[i].add(e.event.clone()) }
+    }
+}
+
+/// Names the projects, sorts events, newest first, sets the advice and orders the notes.
+pub fn Library.finish(mut lib: Library) {
+    lib.name_projects()
+    for i in 0..lib.notes.len() {
+        lib.notes[i].events.sort_by({ (a: Event, b: Event) -> Ordering => b.at.cmp(a.at) })
+        if lib.notes[i].advice is .Gone {
+            for e in lib.notes[i].events { if e.act is .Deleted { lib.notes[i].why = "Claude deleted it ${ago(e.at, lib.now)}."; break } }
+        }
+    }
+    judge(mut lib)
+    arrange(mut lib)
+}
