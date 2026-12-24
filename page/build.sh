@@ -12,6 +12,7 @@ blood build marrow.web.open_surface --target wasm32-unknown-unknown --emit cdyli
 node page/bundle.mjs out/marrow.wasm out/site
 mv out/site/hemoji.html out/hemoji/index.html
 node page/hemoji/export.mjs out/hemoji/hemoji
+node page/hemoji/film.mjs out/hemoji
 cp LICENSE out/hemoji/hemoji/
 rm -f out/hemoji/hemoji.zip
 (cd out/hemoji && zip -qr hemoji.zip hemoji)
