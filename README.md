@@ -58,4 +58,4 @@ Claude Code deletes its logs after 30 days. open marrow once a month to keep the
 
 [`core/`](core/) reads and judges. [`view/`](view/) draws. [`app/`](app/) is the Mac app. [`web/`](web/) and [`page/`](page/) are the intro page, with made-up notes: `sh page/build.sh`. `blood test` runs the tests.
 
-[MIT](LICENSE). look and halftone after [Blood](https://github.com/anomalyco/blood) ([MIT](page/ui/LICENSE)). type: [OpenMono](page/fonts/OpenMono-OFL.txt) and [Anton](page/fonts/anton-OFL.txt) (OFL). not made by Anthropic.
+[MIT](LICENSE). look and halftone after [Blood](https://github.com/anomalyco/blood) ([MIT](page/ui/LICENSE)). type: [OpenMono](page/fonts/OpenMono-OFL.txt) and [Anton](page/fonts/anton-OFL.txt) (OFL). [the film](docs/intro.mp4)'s music: ["Five Armies"](https://incompetech.com) by Kevin MacLeod, cut and mixed ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). not made by Anthropic.

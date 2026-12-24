@@ -9,6 +9,6 @@ export BLOOD_WASM_LD
 mkdir -p out/site
 blood build marrow.web.open_surface --target wasm32-unknown-unknown --emit cdylib -o out/marrow.wasm
 node page/bundle.mjs out/marrow.wasm out/site
-cp docs/intro.mp4 out/site/
+cp docs/intro.mp4 docs/intro.jpg out/site/
 { cat page/licences.txt; echo; cat LICENSE; echo; cat page/ui/LICENSE; echo; cat page/fonts/OpenMono-OFL.txt; echo; cat page/fonts/anton-OFL.txt; } > out/site/licences.txt
 command ls -l out/site

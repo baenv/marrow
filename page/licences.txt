@@ -1,3 +1,5 @@
 marrow, MIT.
 The browser host in page/ui and the look of the ink come from Blood, MIT.
 Type: OpenMono, and a wordmark drawn from Anton. Both SIL Open Font License 1.1.
+Music in the film: "Five Armies" Kevin MacLeod (incompetech.com). Cut and mixed. Licensed under Creative Commons: By Attribution 4.0
+http://creativecommons.org/licenses/by/4.0/

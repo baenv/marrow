@@ -39,7 +39,7 @@ await page.evaluateOnNewDocument(() => {
   } }
   window.auto = every(() => step(1), 4)
 })
-await page.goto('http://localhost:' + server.address().port)
+await page.goto('http://localhost:' + server.address().port + '/app.html')
 await wait(1800)
 const press = name => page.evaluate(n => [...document.querySelectorAll('#access button')].find(e => (e.getAttribute('aria-label') || e.textContent).startsWith(n)).click(), name)
 const hold = async n => { await page.evaluate(n => { clearInterval(auto); step(n) }, n); await wait(60) }
