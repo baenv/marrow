@@ -34,3 +34,5 @@ video/renders/
 video/assets/sound/raw/impact-*
 video/assets/sound/raw/whoosh-*
 video/assets/sound/raw/key-press.mp3
+
+.wrangler/

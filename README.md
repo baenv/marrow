@@ -2,7 +2,7 @@
 
 <img src="docs/marrow.gif" width="960" alt="marrow: what Claude Code remembers, and whether it uses it. Saved notes run like blood vessels through MEMORY.md to what became of them.">
 
-[install](#install) · [use it](#use-it) · [what it can't tell](#what-it-cant-tell)
+[try it in your browser](https://marrow.nineheavens.online) · [install](#install) · [use it](#use-it) · [what it can't tell](#what-it-cant-tell)
 
 </div>
 
