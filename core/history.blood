@@ -4,7 +4,8 @@ namespace marrow
 
 /// One line a time: `at<TAB>act<TAB>session<TAB>id`, plus `at<TAB>seen<TAB>-<TAB>id` for the
 /// last time a note was on disk, and `at<TAB>name<TAB>name<TAB>folder` for the name of a project.
-pub struct History { pub events: Vec<Hit>, pub seen: Vec<(str, i64)>, pub called: Vec<(str, str)> }
+/// `at<TAB>checked<TAB>-<TAB>id` is when Claude last found a note right.
+pub struct History { pub events: Vec<Hit>, pub seen: Vec<(str, i64)>, pub checked: Vec<(str, i64)>, pub called: Vec<(str, str)> }
 
 priv fn act_name(a: Act) -> str {
     match a { .Loaded => "loaded", .Read => "read", .Recalled => "recalled", .Saved => "saved", .Deleted => "deleted" }
@@ -16,12 +17,13 @@ priv fn act_from(s: str) -> Option<Act> {
 }
 
 pub fn read_history(text: str) -> History {
-    let h = History { events: [], seen: [], called: [] }
+    let h = History { events: [], seen: [], checked: [], called: [] }
     for line in std.text.split_views(text, "\n") {
         let cols = [c.to_owned() for c in std.text.split_views(line.to_owned(), "\t")]
         if cols.len() != 4 { continue }
         let at = std.text.parse_i64(cols[0]) ?? continue
         if cols[1] == "seen" { h.seen.push((cols[3].clone(), at)); continue }
+        if cols[1] == "checked" { h.checked.push((cols[3].clone(), at)); continue }
         if cols[1] == "name" { h.called.push((cols[3].clone(), cols[2].clone())); continue }
         let act = act_from(cols[1]) ?? continue
         h.events.push(Hit { id: cols[3].clone(), event: Event { at, act, session: cols[2].clone() } })
@@ -35,6 +37,7 @@ pub fn write_history(lib: Library) -> str {
     for n in lib.notes {
         for e in n.events { out.push("${e.at}\t${act_name(e.act)}\t${e.session}\t${n.id}\n") }
         let seen = if n.advice is .Gone { n.changed } else { lib.now }
+        if n.checked > 0 { out.push("${n.checked}\tchecked\t-\t${n.id}\n") }
         out.push("$seen\tseen\t-\t${n.id}\n")
     }
     out

@@ -4,6 +4,8 @@ namespace marrow.view
 /// How long a note stays marked after Claude used it, and how often to listen.
 const LINGER: u64 = 200
 const LISTEN: std.time.Duration = std.time.Duration { ns: 400_000_000 }
+/// The same while Claude works for marrow.
+const HURRY: std.time.Duration = std.time.Duration { ns: 100_000_000 }
 /// Older events are history: they came with a log that marrow had not seen.
 const RECENT: i64 = 120
 

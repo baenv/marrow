@@ -150,6 +150,14 @@ pub fn follow(at: Places, known: marrow.Library, mail: u64) needs { std.os.Libc,
                 let batch: Vec<watch.Event> = []
                 let missed: Vec<watch.Overflow> = []
                 let _ = w.next_batch(mut batch, 250) ?? { deaf = true; 0 }
+                let checked = std.hot.try_with_box_mut<Mail, Vec<str>>(mail, |mut m: Mail| std.mem.replace<Vec<str>>(mut m.out.checked, [])) ?? []
+                if checked.len() > 0 {
+                    lib.now = std.sys.Clock.wall().ns / 1_000_000_000
+                    for id in checked { lib.check(id) }
+                    lib.finish()
+                    save(lib, ear.at) ?? ()
+                    let _ = post(mail, .Some(lib.present()), deaf)
+                }
                 let next = if w.take_overflow(mut missed) > 0 { Option.Some(ear.again()) } else if batch.len() > 0 { ear.hear(lib, [e.path.clone() for e in batch]) } else { Option<marrow.Library>.None }
                 if next is .Some(new) {
                     lib = new.clone()

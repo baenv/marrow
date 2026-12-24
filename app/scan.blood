@@ -77,7 +77,7 @@ priv fn lower(s: str) -> str {
     out
 }
 
-/// What the disk says of a project's folder. `Unsure` when a folder on the way can't be listed.
+/// Where a project's folder is. `Unsure` when a folder on the way can't be listed.
 enum Spot { Here(str), Gone, Unsure }
 
 /// Looks below `dir` for the folder that Claude Code writes as `rest`, in lower case because the disk
@@ -88,7 +88,7 @@ priv fn on_disk(dir: str, rest: str) -> Spot needs { std.sys.Fs } {
     for e in entries {
         if e.kind is .File { continue }
         let name = lower(marrow.folder_of(e.name))
-        if name == rest { return .Here(e.name.clone()) }
+        if name == rest { return .Here("$dir/${e.name}") }
         let more = std.text.strip_prefix(rest, "$name-") ?? continue
         let guarded = false
         for g in GUARDED { if e.name == g { guarded = true } }
@@ -107,9 +107,13 @@ priv fn place(mut lib: marrow.Library, p: u64) needs { std.sys.Fs } {
     let folder = lib.projects[p].folder.clone()
     lib.projects[p].gone = false
     // Claude Code cuts longer names, and `-` is the root of the disk.
+    if folder == "-" { lib.projects[p].path = "/"; lib.projects[p].short = "/" }
     if folder.len() >= 200 || folder.len() < 2 { return }
     match on_disk("", lower(folder[1..folder.len()].clone())) {
-        .Here(name) => { lib.projects[p].short = name }
+        .Here(path) => {
+            lib.projects[p].short = path[(std.text.rfind(path, "/") ?? 0) + 1..path.len()].clone()
+            lib.projects[p].path = path
+        }
         .Gone => { lib.projects[p].gone = true }
         .Unsure => ()
     }

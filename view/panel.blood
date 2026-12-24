@@ -142,6 +142,7 @@ fn panel(mut v: ui.View<Msg>, s: State, i: u64, w: f32, wide: bool, p: Look) {
         let why = strips(stress(n.why), [], inner, 13.5)
         s.wire(mut why, n.project)
         prose(mut v, "why", why, 9, inner, 13.5, p.dim, p)
+        settle(mut v, s, i, inner, p)
         v.spacer("g1", .Fill, .Fixed(14.0))
         v.row("figures", ui.Box { w: .Fixed(inner) }) { mut v =>
             let k = n.uses()

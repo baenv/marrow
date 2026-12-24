@@ -3,6 +3,8 @@ namespace marrow.view
 
 /// Past this many notes a vessel is a project, and a click opens it.
 const LANES: u64 = 24
+/// The least height a vessel's name needs.
+const NAME: f32 = 13.0
 /// A project splits between fates, so fewer of them fit before the vessels run together.
 const PROJECTS: u64 = 14
 const SCREEN: f32 = 3.0
@@ -107,7 +109,7 @@ fn State.flow(s: State) -> Flow {
     }
     f.lanes.sort_by({ (a: Lane, b: Lane) -> Ordering => heft(b).cmp(heft(a)) })
     let most = if whole { PROJECTS } else { LANES }
-    if f.lanes.len() > most { f.more = f.lanes.len() - most; f.lanes.truncate(most) }
+    f.fit(most)
     f
 }
 
@@ -320,10 +322,15 @@ priv fn at(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body: 
     }
 }
 
+/// Leaves the first `most` vessels.
+fn Flow.fit(mut f: Flow, most: u64) { if f.lanes.len() > most { f.more += f.lanes.len() - most; f.lanes.truncate(most) } }
+
 priv fn thickness(uses: u64) -> f32 { std.num.min(2.2 + 1.45 * std.f32.ln(1.0 + uses.to_f32()), 7.2) }
 
 fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
     let f = s.flow()
+    // A low drawing keeps the busiest, so that no name lies on the next.
+    f.fit(((h - 70.0) / NAME).to_u64())
     let tight = w < 520.0
     let n = f.lanes.len()
     if n == 0 {

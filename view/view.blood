@@ -6,7 +6,7 @@ namespace marrow.view
 
 /// `Look` goes to the list with a filter on; `Replay` starts or stops it; `Frame` moves the ink on.
 /// `Listen` comes back while the app follows the logs. `Find` and `Kind` narrow every page, `Seek` goes to the search box; `Whole` and `Log` unfold the panel.
-@derive(Eq) pub enum Msg { Project(u64), Show(Tab), Look(Tab), Go(Page), Open(u64), Close, Replay, Frame, Find(str), Kind(Option<marrow.Kind>), Seek, Whole, Log, Clear, Via(marrow.Act), Listen }
+@derive(Eq) pub enum Msg { Project(u64), Show(Tab), Look(Tab), Go(Page), Open(u64), Close, Replay, Frame, Find(str), Kind(Option<marrow.Kind>), Seek, Whole, Log, Clear, Via(marrow.Act), Listen, Draft(str), Send, Resolve(u64), Stop(u64), Undo(u64), Talk, Ask }
 
 pub struct State {
     pub lib: marrow.Library
@@ -37,6 +37,12 @@ pub struct State {
     pub live: bool = false
     pub fresh: Vec<Fresh> = []
     pub news: Option<(str, marrow.Act, i64)> = .None
+    /// marrow can run Claude. `draft` is what is in the box, `out` what waits for the app, `talking` unfolds the answers.
+    pub able: bool = false
+    pub draft: str = ""
+    pub talking: bool = false
+    pub jobs: Vec<Job> = []
+    pub out: Outbox = Outbox {}
     /// Room to leave at the top for the window's own buttons.
     pub bar: f32 = 0.0
 }
@@ -239,7 +245,7 @@ priv fn row(mut v: ui.View<Msg>, s: State, i: u64, terms: Vec<str>, w: f32, p: L
                 v.row("name", ui.Box { w: .Fixed(c.name), align: .Center, pad: ui.Insets { left: 12.0 } }) { mut v => named(mut v, n, terms, c.name - 18.0, ink, p) }
                 v.row("steps", ui.Box { w: .Fixed(c.steps), h: .Fixed(PAD) }) { mut v => steps(mut v, s, i, c.steps, near || chosen || fresh, p) }
                 v.row("uses", ui.Box { w: .Fixed(c.uses), justify: .End }) { mut v => word(mut v, "t", "${k}×", 12.5, TEXT, if k == 0 { p.faint } else { p.body }) }
-                v.row("advice", ui.Box { w: .Fixed(c.advice), justify: .End, pad: ui.Insets { right: 10.0 } }) { mut v => verdict(mut v, n.advice, p) }
+                v.row("advice", ui.Box { w: .Fixed(c.advice), justify: .End, pad: ui.Insets { right: 10.0 } }) { mut v => if s.busy(n.id) { word(mut v, "a", "fixing", 12.5, TEXT, p.red) } else { verdict(mut v, n.advice, p) } }
             }
         } else {
             v.col("cells", ui.Box { h: .Fill }) { mut v =>
@@ -248,7 +254,7 @@ priv fn row(mut v: ui.View<Msg>, s: State, i: u64, terms: Vec<str>, w: f32, p: L
                     strip(mut v, "t", plain(clip(n.title, ((w - 130.0) / 7.8).to_u64()), terms), 13.0, ink, p)
                     v.space()
                     word(mut v, "u", "${k}×", 12.5, TEXT, if k == 0 { p.faint } else { p.body })
-                    v.row("advice", ui.Box { w: .Fixed(44.0), justify: .End }) { mut v => verdict(mut v, n.advice, p) }
+                    v.row("advice", ui.Box { w: .Fixed(44.0), justify: .End }) { mut v => if s.busy(n.id) { word(mut v, "a", "fixing", 12.5, TEXT, p.red) } else { verdict(mut v, n.advice, p) } }
                 }
                 if why.len() > 0 { v.row("why", ui.Box { h: .Fixed(18.0), pad: ui.Insets { left: 8.0 } }) { mut v => strip(mut v, "y", plain(why, terms), 12.0, p.dim, p) } }
                 v.row("steps", ui.Box { w: .Fixed(w), h: .Fixed(PAD) }) { mut v => steps(mut v, s, i, w, near || chosen || fresh, p) }
@@ -521,6 +527,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let open = s.open is .Some(_)
     v.key(ui.KeyIn.Escape, ui.Mods {}, .Close)
     v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { cmd: true }, .Seek)
+    if s.able { v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .Ask) }
     v.row("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.ground) }) }) { mut v =>
         if wide { sidebar(mut v, s, p) }
         let room = full - (if wide { SIDE } else { 0.0 }) - (if open && beside { PANEL } else { 0.0 })
@@ -528,7 +535,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             if s.open is .Some(i) {
                 v.col("solo", ui.Box { w: .Fixed(room), h: .Fill, align: .Center }) { mut v =>
                     let w = std.num.min(room, 620.0)
-                    v.col("panel", ui.Box { w: .Fixed(w), h: .Fill, pad: ui.Insets { top: if wide { 0.0 } else { s.bar } } }) { mut v => panel(mut v, s, i, w, false, p) }
+                    v.col("panel", ui.Box { w: .Fixed(w), h: .Fill, pad: ui.Insets { top: if wide { 0.0 } else { s.bar } } }) { mut v => panel(mut v, s, i, w, false, p); dock(mut v, s, w, p) }
                 }
             }
         } else {
@@ -553,7 +560,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     kinds(mut v, s, w, p)
                     hline(mut v, "rule", p.line)
                     lead(mut v, act, w, p)
-                    flow(mut v, s, w, std.num.max(tall - used - filters(w) - 1.0 - LEAD - BARS - 34.0 - 16.0, 220.0), p)
+                    flow(mut v, s, w, std.num.max(tall - used - filters(w) - 1.0 - LEAD - BARS - 34.0 - 16.0 - s.dock_height(), 220.0), p)
                     v.spacer("air", .Fill, .Fixed(8.0))
                     timeline(mut v, s, w, p)
                 } else {
@@ -562,6 +569,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     hline(mut v, "rule", p.line)
                     list(mut v, s, w, p)
                 }
+                dock(mut v, s, w, p)
             }
             if open {
                 if s.open is .Some(i) {
@@ -597,8 +605,15 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Find(t) => { s.find = move t; s.sift(); s.tick = BLOOM }
         .Kind(k) => { s.kind = k; s.tick = BLOOM; s.age = 0; stir(mut s, mut cmds) }
         .Clear => s.clear()
-        .Listen => { cmds.after(LISTEN, .Listen); if s.still { s.fresh = [] } else if s.fresh.len() > 0 { stir(mut s, mut cmds) } }
+        .Listen => { cmds.after(if s.working() { HURRY } else { LISTEN }, .Listen); if s.still { s.fresh = [] } else if s.fresh.len() > 0 { stir(mut s, mut cmds) } }
         .Seek => cmds.focus(ui.key("root").child("main").child("pages").child("find").child("q"))
+        .Draft(t) => { s.draft = move t }
+        .Send => s.send()
+        .Resolve(i) => s.resolve(i)
+        .Stop(id) => s.stop(id)
+        .Undo(id) => { s.out.undos.push(id); if s.jobs.find_index({ j => j.id == id }) is .Some(j) { s.jobs[j].changed = [] } }
+        .Talk => { s.talking = !s.talking }
+        .Ask => cmds.focus(ui.key("root").child("main").child("dock").child("ask").child("q"))
         .Whole => { s.whole = !s.whole }
         .Log => { s.log = !s.log }
         .Replay => { s.replay = if s.replay is .None { .Some(0) } else { .None }; stir(mut s, mut cmds) }

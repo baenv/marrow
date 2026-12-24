@@ -1,5 +1,5 @@
-/// marrow: a window onto Claude Code's memory. It only reads Claude's files; the one file it
-/// writes is its own history.
+/// marrow: a window onto Claude Code's memory. It reads Claude's files, and
+/// changes a note only when asked to, by running Claude Code on copies. Its own files are in `~/.marrow`.
 Package {
     name: "marrow.app"
     version: "0.1.0"

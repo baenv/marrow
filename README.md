@@ -10,7 +10,7 @@ Claude Code saves notes about you and your projects. **marrow shows which ones i
 
 **a verdict for each note.** keep it, check it or fix it, and why.<br>
 **live.** a note lights up when Claude opens it.<br>
-**read-only.** it never changes a note. no network.
+**ask Claude.** it shows, checks and fixes notes for you. nothing changes until you ask, and you can undo it.
 
 **early.** a Mac app in [Blood](https://blood-lang.org) 0.0.21, which is pre-alpha. tried on one Mac.
 
@@ -31,13 +31,21 @@ no notes yet? `out/marrow --sample` opens made-up ones.
 
 **notes.** each step is four days. red: Claude used it. grey: it didn't. start with "needs care".<br>
 **flow.** the busier the note, the faster it beats. a red × is missing from `MEMORY.md`.<br>
-**search.** Cmd+F. `dshbrd` finds "dashboards".
+**search.** Cmd+F. `dshbrd` finds "dashboards".<br>
+**ask.** Cmd+K. "show corrections to fix in shop" moves the page. "check the npm notes and fix them" does the work, and shows each step.<br>
+**resolve.** on a note marked check or fix. Claude compares it with the project and settles it in the background. then **undo**, if you don't like it.
 
 ## what it keeps
 
 `~/.marrow/history.tsv`: times, session ids, file and project names. never your messages.
 
 Claude Code deletes its logs after 30 days. open marrow once a month to keep the dates.
+
+## when you ask Claude
+
+it runs the Claude Code on your Mac, with your account, so it counts toward your usage. your question, the list of notes and what Claude reads in your projects go to Anthropic, as in any session. until you ask, marrow uses no network.
+
+Claude can read the projects and change copies of the notes. it can't run commands or change your code. marrow puts the changes in the real notes, skips one that changed meanwhile, and keeps both versions in `~/.marrow/undo`.
 
 ## what it can't tell
 

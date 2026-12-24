@@ -108,7 +108,7 @@ pub fn Library.add_gone(mut lib: Library, id: str, last: i64) {
 
 /// Puts a note that was just written in place of what was known of it, and keeps its uses.
 pub fn Library.put_note(mut lib: Library, move n: Note) {
-    if lib.find(n.id) is .Some(i) { n.events = lib.notes[i].events.clone(); lib.notes[i] = move n } else { lib.notes.push(move n) }
+    if lib.find(n.id) is .Some(i) { n.events = lib.notes[i].events.clone(); n.checked = lib.notes[i].checked; lib.notes[i] = move n } else { lib.notes.push(move n) }
 }
 
 /// Marks a note whose file just went.
@@ -119,9 +119,13 @@ pub fn Library.drop_note(mut lib: Library, id: str) {
     lib.notes[i].why = GONE
 }
 
+/// Notes that Claude checked note `id` and found it right.
+pub fn Library.check(mut lib: Library, id: str) { if lib.find(id) is .Some(i) { lib.notes[i].checked = lib.now } }
+
 pub fn Library.add_history(mut lib: Library, move h: History) {
     for s in h.seen { if lib.find(s.0) is .None { lib.add_gone(s.0, s.1) } }
     for c in h.called { for p in 0..lib.projects.len() { if lib.projects[p].folder == c.0 && lib.projects[p].called.len() == 0 { lib.projects[p].called = c.1.clone() } } }
+    for c in h.checked { if lib.find(c.0) is .Some(i) { lib.notes[i].checked = c.1 } }
     for e in h.events {
         if e.event.at < lib.since { lib.since = e.event.at }
         if lib.find(e.id) is .Some(i) { lib.notes[i].add(e.event.clone()) }

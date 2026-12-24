@@ -119,6 +119,8 @@ test "past the limit a vessel is a project" {
         let sh = ui.FakeShell {}
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     }
+    f.fit(9)
+    assert f.lanes.len() == 9 && f.more == 40 - 9
     s.project = 3
     assert !s.flow().whole && s.flow().lanes.len() == 3
 }
@@ -371,4 +373,63 @@ test "the intro page's stage draws every scene, and tells what the page writes" 
     assert said.starts_with("shop\t")
     assert std.text.count(said, "\n") == s.lib.notes.count { n => !(n.kind is .Index) }
     assert !said.contains("MEMORY.md\t")
+}
+
+priv fn told(mut s: State, id: u64, said: marrow.Said) { let _ = s.hear(id, said, ui.Cmds.new<Msg>()) }
+
+test "Claude's commands move the window like clicks do" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.able = true
+    s.draft = "  show what needs care "
+    w.input_with(mut s, .Activate { id: ui.key("root").child("main").child("dock").child("ask").child("q") }, draw, on)
+    let _ = on(mut s, .Send, ui.Cmds.new<Msg>())
+    assert s.draft == "" && s.jobs.len() == 1 && s.working() && s.out.orders.len() == 1
+    let o = s.out.orders[0].clone()
+    assert o.quick && o.folders.len() == 2 && o.prompt.ends_with("show what needs care") && o.prompt.contains(s.lib.notes[3].id)
+    told(mut s, o.id, .Start)
+    told(mut s, o.id, .Text("[[page flow]]\n[[tab care]]\n[[kind corrections]]\n[[project portfolio]]\n[[tab nonsense]]\nHere they are."))
+    assert s.page is .Notes && s.tab is .Care && s.kind == .Some(.Feedback) && s.lib.projects[s.project - 1].name == "portfolio"
+    told(mut s, o.id, .Text("[[open ${s.lib.notes[1].id}]]"))
+    told(mut s, o.id, .Text("[[open ${s.lib.notes[1].id}]]"))
+    assert s.open == .Some(1)
+    told(mut s, o.id, .Text("[[resolve ${s.lib.notes[1].id}]]\n[[resolve ${s.lib.notes[2].id}]]\n[[resolve nothing]]"))
+    assert s.jobs.len() == 3 && s.busy(s.lib.notes[2].id) && s.jobs[1].id != s.jobs[2].id
+    for k in 0..3 { told(mut s, s.jobs[k].id, .End { ok: true, words: "" }) }
+    assert !s.working() && s.jobs[0].answer == "Here they are."
+    for size in [1180.0f32, 800.0, 390.0] { let win = ui.Scene.open<Msg>(4096, size, 700.0); let _ = win.step_with(s, mut sh, ui.OutlineText {}, draw) }
+}
+
+test "resolve works on its note in the background, and can be stopped and undone" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    let i = s.lib.notes.find_index({ n => n.advice is .Fix }) ?? 99
+    let id = s.lib.notes[i].id.clone()
+    let _ = on(mut s, .Resolve(i), ui.Cmds.new<Msg>())
+    assert s.jobs.len() == 0
+    s.able = true
+    s.open = .Some(i)
+    for _ in 0..2 { let _ = on(mut s, .Resolve(i), ui.Cmds.new<Msg>()) }
+    assert s.jobs.len() == 1 && s.busy(id) && !s.out.orders[0].quick && s.out.orders[0].reads.len() == 0
+    let job = s.jobs[0].id
+    told(mut s, job, .Step("reading a.md"))
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    // It leaves the window alone, but may say that a note is right.
+    told(mut s, job, .Text("[[page flow]]\n[[ok $id]]\n[[ok nothing]]\nFixed it."))
+    assert s.page is .Notes && s.out.checked == [id.clone()]
+    told(mut s, job, .Changed([id.clone()]))
+    told(mut s, job, .End { ok: true, words: "" })
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Undo(job), ui.Cmds.new<Msg>())
+    assert s.out.undos == [job] && s.jobs[0].changed.len() == 0
+    let _ = on(mut s, .Resolve(i), ui.Cmds.new<Msg>())
+    let second = s.jobs[1].id
+    assert second != job
+    let _ = on(mut s, .Stop(second), ui.Cmds.new<Msg>())
+    told(mut s, second, .End { ok: false, words: "" })
+    assert s.jobs[1].stage is .Stopped && s.out.stops == [second]
+    // A stop that comes when the notes are written says so, and leaves the undo.
+    let _ = s.hear(second, .Changed(["a/memory/b.md"]), ui.Cmds.new<Msg>())
+    assert s.jobs[1].changed.len() == 1 && s.jobs[1].answer.starts_with("Stopped too late")
 }

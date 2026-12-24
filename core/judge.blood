@@ -93,6 +93,8 @@ pub fn judge(mut lib: Library) {
                 say(mut lib.notes[i], .Keep, "New, and not read yet. Give it a couple of weeks.")
             } else if uses == 0 && covered < FRESH_DAYS {
                 say(mut lib.notes[i], .Keep, "Not read yet, but the logs only cover ${count(covered.to_u64(), "day", "")}.")
+            } else if (uses == 0 || age > OLD_DAYS) && lib.notes[i].checked >= lib.notes[i].changed && lib.notes[i].checked > now - OLD_DAYS * DAY {
+                say(mut lib.notes[i], .Keep, "Claude checked it ${ago(lib.notes[i].checked, now)} and found it right.")
             } else if uses == 0 {
                 say(mut lib.notes[i], .Review, "Claude hasn't opened it in ${count(covered.to_u64(), "day", "")} of logs. Delete it if it no longer matters.")
             } else if age > OLD_DAYS {

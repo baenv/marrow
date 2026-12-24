@@ -171,3 +171,32 @@ test "a note that changes keeps its uses, and one that goes is gone" {
     lib.finish()
     assert advice_of(lib, "a.md") == .Gone && lib.notes[0].advice == .Fix
 }
+
+test "an answer from Claude is words, commands and steps" {
+    let line = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Here.\\n[[tab care]]\\n[[find a b]] [[clear]]\"},{\"type\":\"tool_use\",\"name\":\"Edit\",\"input\":{\"file_path\":\"/w/-p/memory/a.md\"}}]}}"
+    let said = read_reply(std.bytes.of_str(line))
+    assert said.len() == 2 && said[1] == .Step("changing a.md")
+    if said[0] is .Text(t) {
+        let (words, found) = commands(t)
+        assert words == "Here." && found == [("tab", "care"), ("find", "a b"), ("clear", "")]
+    } else { assert false }
+    assert read_reply(std.bytes.of_str("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Please run /login\"}")) == [Said.End { ok: false, words: "Please run /login" }]
+    assert read_reply(std.bytes.of_str("not json")).len() == 0
+    assert commands("a [[tab care]] b").1.len() == 0
+}
+
+test "a note Claude found right is kept, and the history knows" {
+    let lib = library("- [A](a.md)")
+    lib.since = NOW - 40 * DAY
+    lib.notes.push(note(0, "-p", "a.md", "old", NOW - 40 * DAY))
+    lib.finish()
+    assert advice_of(lib, "a.md") == .Review
+    lib.check("-p/memory/a.md")
+    let h = read_history(write_history(lib))
+    lib.finish()
+    assert advice_of(lib, "a.md") == .Keep && h.checked == [("-p/memory/a.md", NOW)]
+    // It changed after that, long ago: look again.
+    lib.now = NOW + 100 * DAY
+    lib.finish()
+    assert advice_of(lib, "a.md") == .Review
+}

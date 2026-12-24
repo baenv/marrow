@@ -6,7 +6,8 @@ const HELP: str = "marrow: see what Claude Code remembers, and whether it uses i
   marrow --text     print the notes and the advice here instead
   marrow --sample   open the window with made-up notes
 
-It reads ~/.claude (or CLAUDE_CONFIG_DIR) and changes nothing there. Claude Code
+It reads ~/.claude (or CLAUDE_CONFIG_DIR), and changes a note there only when you ask
+Claude in the window to. What was there stays in ~/.marrow/undo. Claude Code
 deletes its logs after a while, so marrow keeps the dates each note was used in
 ~/.marrow/history.tsv. That file never holds your messages.
 "
@@ -38,7 +39,7 @@ priv fn font_dir() -> str needs { std.sys.Process, std.sys.Fs } {
 
 /// `ui.run` with marrow's own fonts. Given `at`, a second thread follows Claude's files there, from `known` on.
 /// 2 when no window opens.
-priv fn window(move state: marrow.view.State, fonts: str, known: marrow.Library, at: Option<Places>) -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Clock } {
+priv fn window(move state: marrow.view.State, fonts: str, known: marrow.Library, at: Option<Places>) -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     let sh = ui.Window.open(1240.0, 800.0, "marrow", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -49,19 +50,25 @@ priv fn window(move state: marrow.view.State, fonts: str, known: marrow.Library,
     let mail = std.hot.box_new_shared<Mail>(Mail {})
     let desk = Desk { page: move state, mail }
     desk.page.live = true
+    desk.page.able = true
     scope {
         let job = fork { follow(from, known, mail) }
+        let chat = fork { crew(from, mail, true) }
+        let rest = fork { crew(from, mail, false) }
         ui.dispatch_with(mut scene, mut desk, .Listen, desk_draw, desk_on)
         sh.run_with(mut scene, mut desk, 16, desk_draw, desk_on)
         while std.hot.try_with_box_mut<Mail, bool>(mail, |mut m: Mail| { m.stop = true; true }) is .None { std.sys.Clock.sleep(std.time.millis(1)) }
         std.tasks.Task.join_ok(move job)
+        std.tasks.Task.join_ok(move chat)
+        std.tasks.Task.join_ok(move rest)
     }
     let _ = std.hot.try_box_drop<Mail>(mail)
     0
 }
 
 /// What the thread that listens leaves for the window: the newest library, or that it can't listen.
-struct Mail { next: Option<marrow.Library> = .None, deaf: bool = false, stop: bool = false }
+/// `out` is what the window wants done, `news` what the threads that run Claude have to tell.
+struct Mail { next: Option<marrow.Library> = .None, deaf: bool = false, stop: bool = false, out: marrow.view.Outbox = marrow.view.Outbox {}, news: Vec<(u64, marrow.Said)> = [] }
 
 /// The page, and the handle of its mail.
 struct Desk { page: marrow.view.State, mail: u64 }
@@ -76,8 +83,22 @@ priv fn desk_on(mut d: Desk, move msg: marrow.view.Msg, move cmds: ui.Cmds<marro
             if g.1 { d.page.live = false }
             if g.0 is .Some(lib) { d.page.take(lib.clone()) }
         }
+        let news = std.hot.try_with_box_mut<Mail, Vec<(u64, marrow.Said)>>(d.mail, |mut m: Mail| std.mem.replace<Vec<(u64, marrow.Said)>>(mut m.news, [])) ?? []
+        for n in news { cmds = d.page.hear(n.0, n.1, move cmds) }
     }
-    marrow.view.on(mut d.page, move msg, move cmds)
+    let next = marrow.view.on(mut d.page, move msg, move cmds)
+    // Busy: the next message, or the next time to listen, sends it.
+    if !d.page.out.is_empty() {
+        let sent = std.hot.try_with_box_mut<Mail, bool>(d.mail, |mut m: Mail| {
+            for o in d.page.out.orders { m.out.orders.push(o.clone()) }
+            for i in d.page.out.stops { m.out.stops.push(i) }
+            for i in d.page.out.undos { m.out.undos.push(i) }
+            for c in d.page.out.checked { m.out.checked.push(c.clone()) }
+            true
+        })
+        if sent is .Some(_) { d.page.out = marrow.view.Outbox {} }
+    }
+    move next
 }
 
 pub fn main() -> u8 {

@@ -155,3 +155,34 @@ test "notes that are written and deleted are heard" {
         assert lib.notes[gone].advice == .Gone && lib.notes[note_of(lib, "pnpm.md") ?? 99].advice != .Gone
     }
 }
+
+test "changes go from the copies to the notes, and back" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        shop()?
+        let dir = "$ROOT/$SHOP/memory"
+        put("$dir/twin.md", "twin")?
+        put("$dir/busy.md", "one")?
+        let work = "/h/.marrow/work/1"
+        let keep = "/h/.marrow/undo/1"
+        lay_out(at(), work, [SHOP])?
+        put("$work/new/$SHOP/memory/pnpm.md", "better")?
+        put("$work/new/$SHOP/memory/twin.md", "")?
+        put("$work/new/$SHOP/memory/MEMORY.md", "")?
+        put("$work/new/$SHOP/memory/more.md", "new")?
+        put("$work/new/$SHOP/memory/busy.md", "two")?
+        put("$work/new/$SHOP/elsewhere.md", "not a note")?
+        // Someone else wrote this one meanwhile.
+        put("$dir/busy.md", "three")?
+        let changed = bring_back(at(), work, keep, [SHOP])?
+        assert changed.len() == 3
+        assert read_text("$dir/pnpm.md") == "better" && read_text("$dir/more.md") == "new" && read_text("$dir/busy.md") == "three"
+        assert !std.sys.Fs.exists("$dir/twin.md")? && read_text("$dir/MEMORY.md").contains("pnpm") && !std.sys.Fs.exists("$ROOT/$SHOP/elsewhere.md")?
+        put("$dir/pnpm.md", "mine")?
+        assert take_back(at(), keep)? == 1
+        assert read_text("$dir/pnpm.md") == "mine" && read_text("$dir/twin.md") == "twin" && !std.sys.Fs.exists("$dir/more.md")?
+    }
+}
+
+test "Claude may read a project, but not the whole home folder" {
+    assert readable(at(), ["/", "/h", "/h/work/shop", "/home"]) == ["/h/work/shop", "/home"]
+}
