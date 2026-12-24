@@ -3,49 +3,77 @@ namespace marrow.view
 
 /// Frames in which a finished request settles: the drop bursts, then the answers land one by one.
 const SETTLE: u64 = 120
-const VEIN: f32 = 30.0
-/// Pulses in the vein at a time, and how far they go in a frame.
+const VEIN: f32 = 60.0
+/// How long the capillary at each turn of the vein is. Some turns have none.
+const TWIGS: [f32; 7] = [74.0, 0.0, 52.0, 96.0, 0.0, 66.0, 40.0]
+/// Pulses in the vein at a time, how far they go in a frame, and the frames they take to die down.
 const PULSES: u64 = 3
 const RUSH: f32 = 3.4
+const EBB: f32 = 40.0
+
+fn Job.finished(j: Job) -> bool { j.stage is .Done | .Held }
 
 /// How far along a request is, 0 to 1. Claude doesn't say how many steps it will take, so each one adds less.
+/// One that was stopped or failed stays where it was.
 fn Job.reached(j: Job) -> f32 {
-    if j.stage is .Waiting { return 0.0 }
-    if !j.busy() { return 1.0 }
+    if j.finished() { return 1.0 }
+    if j.stage is .Waiting || j.steps + j.trying == 0 && !j.busy() { return 0.0 }
     if j.trying > 0 { return std.num.min(0.5 + 0.14 * j.trying.to_f32(), 0.95) }
     0.06 + 0.44 * (1.0 - std.f32.exp(0.0 - j.steps.to_f32() / 4.0))
 }
 
-/// One frame of a request. False once it is at rest.
+/// One frame of a request. False once it is at rest. The answer may be there already, but the vein
+/// first runs full, and only then does the drop burst and the score land.
 fn Job.pump(mut j: Job) -> bool {
     if j.busy() {
         j.tick += 1
         j.flow += (j.reached() - j.flow) * 0.05
         return true
     }
-    if j.ended < SETTLE { j.ended += 1 }
+    if j.finished() && j.flow < 1.0 {
+        j.tick += 1
+        j.flow = std.num.min(j.flow + std.num.max((1.0 - j.flow) * 0.08, 0.012), 1.0)
+        return true
+    }
+    if j.ended < SETTLE { j.ended += 1; j.tick += 1 }
     j.ended < SETTLE
 }
 
-/// A vein that fills as the work gets on, with a pulse in it and a drop at its head.
+/// A winding vein that fills as the work gets on, with a pulse in it and a drop at its head. It stays when the work is over.
 fn vein(mut v: ui.View<Msg>, j: Job, still: bool, w: f32, p: Look) {
     v.stack("vein", ui.Box { w: .Fixed(w), h: .Fixed(VEIN) }) { mut v =>
         v.decorative()
-        let r = Run { x0: 2.0, y0: 9.0, x1: w - 4.0, y1: 19.0 }
-        let head = r.x0 + (r.x1 - r.x0) * (if still { j.reached() } else { j.flow })
+        let r = Run { x0: 2.0, y0: VEIN * 0.5, x1: w - DRIP * 0.5, y1: VEIN * 0.5, sway: 17.0, thin: 0.3 }
+        let full = if still { j.reached() } else { j.flow }
+        let head = r.x0 + (r.x1 - r.x0) * full
+        // Capillaries go straight on where the vein turns back, and fill as the blood passes them.
+        let x = r.x0 + 24.0
+        for i in 0..14u64 {
+            x = r.turn(x) - 6.0
+            let long = TWIGS[i % TWIGS.len()]
+            if x + 30.0 > r.x1 { break }
+            if long > 0.0 {
+                let up = r.y(x) < VEIN * 0.5
+                let twig = Run { x0: x, y0: r.y(x), x1: std.num.min(x + long, r.x1), y1: if up { 6.0 } else { VEIN - 6.0 }, sway: 3.4, thin: 0.3 }
+                vessel(mut v, "t$i", w, VEIN, twig, 1.6, .Dry, w, p)
+                vessel(mut v, "b$i", w, VEIN, twig, 2.9, .Fresh, head, p)
+            }
+            x += 14.0
+        }
         vessel(mut v, "dry", w, VEIN, r, 2.0, .Dry, w, p)
-        if head > r.x0 + SCREEN { vessel(mut v, "wet", w, VEIN, r, 3.6, .Fresh, head, p) }
-        if j.stage is .Waiting { return }
-        if !still {
+        if head > r.x0 + SCREEN { vessel(mut v, "wet", w, VEIN, r, 4.6, .Fresh, head, p) }
+        if j.stage is .Waiting || full <= 0.0 && !j.busy() { return }
+        let ebb = 1.0 - ease(j.ended.to_f32() / EBB)
+        if !still && ebb > 0.05 {
             let lap = r.x1 - r.x0 + 90.0
             for m in 0..PULSES {
                 let far = j.tick.to_f32() * RUSH + m.to_f32() * lap / PULSES.to_f32()
                 let x = r.x0 + far - std.f32.floor(far / lap) * lap
-                if x < head { pulse(mut v, "p$m", w, VEIN, r, 3.6, x, p) }
+                if x < head { pulse(mut v, "p$m", w, VEIN, r, 4.6 * ebb, x, p) }
             }
         }
-        let size = 4.0 + (if still { 0.0 } else { 1.5 * thump(j.tick % BEAT) })
-        at(mut v, "head", std.num.min(head, w - DRIP * 0.5) - DRIP * 0.5, r.y(head) - DRIP * 0.5, DRIP, DRIP) { mut v => fleck(mut v, size, p) }
+        let beat = if still { 0.0 } else if j.busy() { thump(j.tick % BEAT) } else if j.finished() && full >= 1.0 && j.ended < REST { 1.6 * std.f32.exp(0.0 - j.ended.to_f32() / 9.0) } else { 0.0 }
+        at(mut v, "head", head - DRIP * 0.5, r.y(head) - DRIP * 0.5, DRIP, DRIP) { mut v => fleck(mut v, 4.0 + 1.5 * beat, p) }
     }
 }
 
@@ -53,7 +81,7 @@ fn vein(mut v: ui.View<Msg>, j: Job, still: bool, w: f32, p: Look) {
 fn heart(mut v: ui.View<Msg>, j: Job, still: bool, p: Look) {
     let busy = j.stage is .Working
     let beat = if busy && !still { thump(j.tick % BEAT) } else { 0.0 }
-    let hit = if still || busy || j.ended >= REST || !(j.stage is .Done) { 0.0 } else { std.f32.exp(0.0 - j.ended.to_f32() / 9.0) }
+    let hit = if still || busy || j.ended == 0 || j.ended >= REST || !(j.stage is .Done) { 0.0 } else { std.f32.exp(0.0 - j.ended.to_f32() / 9.0) }
     let dots = 5.4 + 1.6 * beat + 1.4 * hit
     let lit = busy || j.stage is .Done
     let rev = 1 | (if lit { 2u64 } else { 0u64 }) | ((dots * 16.0).to_u64() << 2) | ((hit * 60.0).to_u64() << 12)
@@ -71,7 +99,7 @@ priv fn score(mut v: ui.View<Msg>, key: str, name: str, marks: Vec<marrow.Mark>,
         for i in 0..std.num.min(marks.len(), 9) {
             let lit = marks[i] is .Right
             // Each lands a moment after the one before it.
-            let land = from + i * 9
+            let land = 1 + from + i * 9
             let age = if since > land { since - land } else { 0 }
             let hit = if since >= SETTLE || age == 0 || !lit { 0.0 } else { std.f32.exp(0.0 - age.to_f32() / 9.0) }
             let dots = if since < land { 1.4 } else { 6.4 + 1.2 * hit }

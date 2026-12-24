@@ -120,17 +120,50 @@ priv fn heft(l: Lane) -> u64 {
     place * 1_000_000 + l.uses
 }
 
-/// Where a vessel runs: from its name to the index, and from the index to a fate.
-@derive(Copy) struct Run { x0: f32, y0: f32, x1: f32, y1: f32 }
+/// Where a vessel runs: from its name to the index, and from the index to a fate. `sway` is how far it winds,
+/// and `thin` how much of its width it has lost by the end.
+@derive(Copy) struct Run { x0: f32, y0: f32, x1: f32, y1: f32, sway: f32 = 0.0, thin: f32 = 0.0 }
 
-fn Run.y(r: Run, x: f32) -> f32 { r.y0 + (r.y1 - r.y0) * ease((x - r.x0) / (r.x1 - r.x0)) }
+fn Run.y(r: Run, x: f32) -> f32 { r.y0 + (r.y1 - r.y0) * ease((x - r.x0) / (r.x1 - r.x0)) + r.bend(x) }
+
+const WIND: f32 = 24.0
+
+/// Long bends and short ones, wide and shallow, like a vessel under skin: the wave runs now ahead and now behind,
+/// and swells and shrinks. Both ends stay put.
+priv fn Run.bend(r: Run, x: f32) -> f32 {
+    if r.sway == 0.0 { return 0.0 }
+    let held = ease(std.num.min(x - r.x0, r.x1 - x) / 30.0)
+    let far = x - r.x0 + r.y0
+    let wave = std.f32.sin(far / WIND + 1.5 * std.f32.sin(far / 71.0 + 0.6))
+    let size = 0.68 + 0.22 * std.f32.sin(far / 53.0 + 2.1)
+    r.sway * held * (size * wave + 0.1 * std.f32.sin(far / 8.3))
+}
+
+/// Half its width at `x`: it narrows on its way, and a winding one is never quite even.
+fn Run.girth(r: Run, thick: f32, x: f32) -> f32 {
+    let uneven = if r.sway == 0.0 { 1.0 } else { 0.94 + 0.12 * std.f32.sin(x / 19.0) }
+    thick * uneven * (1.0 - r.thin * ui.clamp01((x - r.x0) / (r.x1 - r.x0)))
+}
+
+/// Where it turns back, from `x` on.
+fn Run.turn(r: Run, x: f32) -> f32 {
+    let at = x
+    while at < r.x1 && (r.slope(at) > 0.0) == (r.slope(at + 2.0) > 0.0) { at += 2.0 }
+    at
+}
 
 @derive(Copy, Eq) enum Blood { Fresh, Dry, Lit }
 
 /// How far the vessel falls in one step to the right.
 fn Run.slope(r: Run, x: f32) -> f32 {
     let t = ui.clamp01((x - r.x0) / (r.x1 - r.x0))
-    6.0 * t * (1.0 - t) * (r.y1 - r.y0) / (r.x1 - r.x0)
+    6.0 * t * (1.0 - t) * (r.y1 - r.y0) / (r.x1 - r.x0) + (r.bend(x + 1.0) - r.bend(x - 1.0)) * 0.5
+}
+
+/// The most it ever falls, to know how tall a cut can get.
+fn Run.steepest(r: Run) -> f32 {
+    let fall = 1.5 * (r.y1 - r.y0) / (r.x1 - r.x0)
+    std.num.max(fall, 0.0 - fall) + r.sway * 0.1
 }
 
 /// Half the height of a vessel's cut at a slope: a steep one is taller, so it stays as thick.
@@ -138,7 +171,7 @@ priv fn reach(thick: f32, slope: f32) -> f32 { thick * std.f32.sqrt(1.0 + slope 
 
 /// Columns that fit in one canvas without passing `CTX_STROKES`.
 fn Run.cut(r: Run, thick: f32) -> u64 {
-    let rows = (2.0 * reach(thick, r.slope((r.x0 + r.x1) * 0.5)) / SCREEN).to_u64() + 2
+    let rows = (2.0 * reach(thick * 1.06, r.steepest()) / SCREEN).to_u64() + 2
     std.num.clamp(250 / rows, 1, 48)
 }
 
@@ -157,7 +190,7 @@ priv fn thump(at: u64) -> f32 {
 
 /// Columns in a pulse: a short front and a long tail, as many as one canvas holds.
 priv fn Run.length(r: Run, thick: f32) -> u64 {
-    let rows = (2.0 * reach(thick * 1.6 + 1.4, r.slope((r.x0 + r.x1) * 0.5)) / SCREEN).to_u64() + 2
+    let rows = (2.0 * reach(thick * 1.7 + 1.4, r.steepest()) / SCREEN).to_u64() + 2
     std.num.clamp(std.num.min(250 / rows, ((r.x1 - r.x0) / SCREEN / 4.0).to_u64()), 3, 24)
 }
 
@@ -176,7 +209,7 @@ priv fn surge(mut c: ui.canvas.Ctx, r: Run, thick: f32, head: f32, p: Look) {
         let f = ease(if away > 0.0 { 1.0 - away / front } else { 1.0 + away / tail })
         if f < 0.04 { continue }
         let y = r.y(x)
-        let half = reach(thick * (1.0 + 0.6 * f) + 1.4 * f, r.slope(x))
+        let half = reach(r.girth(thick, x) * (1.0 + 0.6 * f) + 1.4 * f, r.slope(x))
         let top = std.num.max(std.f32.floor((y - half) / SCREEN) + 1.0, 0.0).to_u64()
         for line in top..std.num.max(((y + half) / SCREEN).to_u64() + 1, top) {
             let gy = line.to_f32() * SCREEN
@@ -230,7 +263,7 @@ priv fn tube(mut c: ui.canvas.Ctx, r: Run, thick: f32, blood: Blood, from: u64, 
         let y = r.y(x)
         let slope = r.slope(x)
         let steep = std.num.max(slope, 0.0 - slope)
-        let half = if blood is .Dry { std.num.max(steep, 1.0) * SCREEN * 0.5 } else { reach(thick, slope) }
+        let half = if blood is .Dry { std.num.max(steep, 1.0) * SCREEN * 0.5 } else { reach(r.girth(thick, x), slope) }
         let top = std.num.max(std.f32.floor((y - half) / SCREEN) + 1.0, 0.0).to_u64()
         for line in top..std.num.max(((y + half) / SCREEN).to_u64() + 1, top) {
             let gy = line.to_f32() * SCREEN

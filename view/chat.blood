@@ -275,7 +275,7 @@ fn report(mut v: ui.View<Msg>, s: State, j: Job, most: u64, w: f32, p: Look) {
         else if j.stage is .Held && !j.sent { press(mut v, "write", "write it anyway", "Write it anyway: ${j.words}", .Write(j.id), p) }
         else if j.changed.len() > 0 { press(mut v, "undo", "undo", "Undo: ${j.words}", .Undo(j.id), p) }
     }
-    if busy { vein(mut v, j, s.still, w, p) }
+    vein(mut v, j, s.still, w, p)
     if j.trial is .Some(t) { if !busy { trial(mut v, j, t, s.still, w, p) } }
     if j.answer.len() > 0 { prose(mut v, "answer", strips(j.answer, [], w, 12.5), most, w, 12.5, p.body, p) }
     if j.asks.len() > 0 && !busy { asks(mut v, j, w, p) }

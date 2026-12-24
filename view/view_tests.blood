@@ -126,7 +126,8 @@ test "past the limit a vessel is a project" {
 }
 
 test "a steep vessel stays under the canvas limit" {
-    for r in [Run { x0: 0.0, y0: 0.0, x1: 60.0, y1: 600.0 }, Run { x0: 0.0, y0: 300.0, x1: 400.0, y1: 310.0 }] {
+    for r in [Run { x0: 0.0, y0: 0.0, x1: 60.0, y1: 600.0 }, Run { x0: 0.0, y0: 300.0, x1: 400.0, y1: 310.0 }, Run { x0: 0.0, y0: 20.0, x1: 400.0, y1: 20.0, sway: 17.0 }] {
+        for i in 0..400u64 { let k = r.slope(i.to_f32()); assert k * k <= r.steepest() * r.steepest() + 0.001 }
         let cut = r.cut(7.2)
         let rows = (2.0 * reach(7.2, r.slope(30.0)) / SCREEN).to_u64() + 1
         assert cut >= 1 && cut * rows <= 256
@@ -459,6 +460,10 @@ test "the blood runs while Claude works, and the test shows what the fix did" {
     told(mut s, id, .Changed(["p/memory/a.md"]))
     told(mut s, id, .End { ok: true, words: "" })
     assert s.jobs[0].stage is .Done
+    // The answer is there, and the vein still runs full before anything bursts.
+    assert s.jobs[0].flow < 1.0 && s.jobs[0].ended == 0
+    while s.jobs[0].ended == 0 { let _ = on(mut s, .Frame, ui.Cmds.new<Msg>()) }
+    assert s.jobs[0].flow == 1.0
     for f in 0..SETTLE + REST {
         let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
         if f % 20 == 0 { w.invalidate(); let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw) }
