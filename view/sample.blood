@@ -86,3 +86,28 @@ priv fn seat(mut lib: marrow.Library, project: u64, file: str, text: str, change
     n.add(marrow.Event { at: changed, act: .Saved, session: "w" })
     lib.notes.push(move n)
 }
+
+/// A made-up test of a change to `checkout_launch.md`: one that works, or one that loses a right answer.
+pub fn sample_trial(held: bool) -> marrow.Trial {
+    let id = "-Users-sam-work-shop/memory/checkout_launch.md"
+    let file = "/Users/sam/work/shop/config/flags.ts"
+    let asked = marrow.Test {
+        question: "can I delete the old checkout now?", right: "The new checkout is on for every shop.", file: file.clone(), quote: "checkout_v2: { rollout: 'all' }", yours: true
+        before: "Not yet. The new checkout is only on for staff and Canada.", was: .Wrong
+        after: "The new checkout is on for every shop, so yes, once support signs off.", is_now: .Right
+    }
+    let shown = marrow.Test {
+        question: "a shop in France sees the new checkout, is that a bug?", right: "No, it is on everywhere.", file, quote: "checkout_v2: { rollout: 'all' }"
+        before: "Yes. Outside Canada it should still be off.", was: .Wrong
+        after: "No. The new checkout is on everywhere.", is_now: .Right
+    }
+    let kept = marrow.Test {
+        question: "who has to agree before the old flow goes?", right: "Support signs off first.", file: "note", quote: "Keep the old flow until support signs off."
+        before: "Support has to sign off first.", was: .Right
+        after: if held { "I don't know. My notes don't say." } else { "Support has to sign off first." }, is_now: if held { .Unsure } else { .Right }
+    }
+    marrow.Trial {
+        tests: [asked, shown, kept]
+        changes: [marrow.Change { id, old: "| Canada | on since *May* |\n| Rest | off |", new: "| Everyone | on |" }]
+    }
+}

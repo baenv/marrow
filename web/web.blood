@@ -4,9 +4,9 @@ namespace marrow.web
 /// 24 December 2026. The preview has no clock.
 const SAMPLE_NOW: i64 = 1_798_100_000
 
-/// The app, and what only the intro page needs: `bare` drops the window around the pages, `held` stops the replay
-/// on a frame, and `asks` waits for the page's knock.
-struct Model { app: marrow.view.State, bare: bool, held: Option<u64> = .None, paused: bool = false, asks: Vec<marrow.view.Msg> = [] }
+/// The app, and what only the intro page and the film need: `bare` drops the window around the pages, `held` stops the
+/// replay on a frame, and `asks` and `lines`, what the film's script has Claude say, wait for the page's knock.
+struct Model { app: marrow.view.State, bare: bool, held: Option<u64> = .None, paused: bool = false, asks: Vec<marrow.view.Msg> = [], lines: Vec<marrow.Said> = [] }
 
 struct State {
     model: Model
@@ -14,24 +14,35 @@ struct State {
 }
 
 fn draw(m: Model, mut v: ui.View<marrow.view.Msg>) {
-    if m.bare { marrow.view.stage(m.app, mut v) } else { marrow.view.draw(m.app, mut v) }
+    if m.bare { marrow.view.stage(m.app, mut v); return }
+    v.key(ui.KeyIn.Char { ch: '~' }, ui.Mods {}, .Seek)
+    marrow.view.draw(m.app, mut v)
 }
 
 fn on(mut m: Model, move msg: marrow.view.Msg, move cmds: ui.Cmds<marrow.view.Msg>) -> ui.Cmds<marrow.view.Msg> {
+    if msg is .Seek {
+        let (asks, lines) = (m.asks.clone(), m.lines.clone())
+        m.asks = []
+        m.lines = []
+        for a in asks { cmds = marrow.view.on(mut m.app, a.clone(), move cmds) }
+        for l in lines { cmds = m.app.hear(m.app.jobs[m.app.jobs.len() - 1].id, l.clone(), move cmds) }
+        // The page knocks; the user's own Cmd F has nothing waiting and goes to the search box.
+        if m.bare || asks.len() + lines.len() > 0 { return hold(mut m, move cmds) }
+    }
     if !m.bare { return marrow.view.on(mut m.app, move msg, move cmds) }
     if msg is .Frame {
         // Asleep: no next frame is asked for, so the browser can rest.
         if m.paused { m.app.moving = false; return move cmds }
         cmds = marrow.view.on(mut m.app, .Frame, move cmds)
-    } else if msg is .Seek {
-        let asks = m.asks.clone()
-        m.asks = []
-        for a in asks { cmds = marrow.view.on(mut m.app, a.clone(), move cmds) }
     } else {
         m.paused = false
         cmds = marrow.view.on(mut m.app, move msg, move cmds)
     }
-    // The time line moves a finished drawing: no growing in.
+    hold(mut m, move cmds)
+}
+
+/// The time line moves a finished drawing: no growing in.
+priv fn hold(mut m: Model, move cmds: ui.Cmds<marrow.view.Msg>) -> ui.Cmds<marrow.view.Msg> {
     if m.held is .Some(f) { m.app.replay = .Some(f); m.app.tick = std.num.max(m.app.tick, 100) }
     move cmds
 }
@@ -86,6 +97,34 @@ pub fn find_stage(handle: u64, words: [u8]) -> bool {
     defer { std.hot.box_put<State>(handle, move s) }
     let text = std.text.from_utf8_slice(words) catch { _ => return false }
     s.model.asks = [.Find(text)]
+    true
+}
+
+/// Plays Claude's part for the film: the box, the vein and the answers are marrow's own, what is said comes from the
+/// script. A line after `Send` or `Resolve` needs a knock of its own, since it goes to the newest request.
+@export("play_stage")
+pub fn play_stage(handle: u64, what: u32, words: [u8]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let text = std.text.from_utf8_slice(words) catch { _ => return false }
+    s.model.app.able = true
+    let app: view marrow.view.State = s.model.app
+    let title = app.lib.notes.find_index { n => n.title == text }
+    if what > 3 && app.jobs.len() == 0 { return false }
+    match what {
+        0 => {}
+        1 => { s.model.asks = [.Draft(text)] }
+        2 => { s.model.asks = [.Send] }
+        3 => { s.model.asks = [.Resolve(title ?? return false)] }
+        4 => { s.model.lines.push(.Start) }
+        5 => { s.model.lines.push(.Step(text)) }
+        6 => { s.model.lines.push(.Trying(text)) }
+        7 => { s.model.lines.push(.Text(text)) }
+        8 => { s.model.lines.push(.Tried(marrow.view.sample_trial(text == "held"))) }
+        9 => { s.model.lines.push(.Changed([app.lib.notes[title ?? return false].id.clone()])) }
+        10 => { s.model.lines.push(.End { ok: true, words: "" }) }
+        _ => { return false }
+    }
     true
 }
 
