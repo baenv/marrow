@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hemoji: emoji that bleed</title>
+<meta name="description" content="A free set of icons drawn in blood: hearts, bones, tools and the memes everyone knows. SVG, PNG and beating GIFs.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23dc1f3a' d='M8 0c2 4 5 6.5 5 10a5 5 0 0 1-10 0C3 6.5 6 4 8 0z'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:"marrow text";src:url(fonts/OpenMono-Kinky.ttf)}
+@font-face{font-family:"marrow cond";src:url(fonts/OpenMono-Cond.ttf)}
+:root{color-scheme:dark;--ground:#0a0a0a;--red:#dc1f3a;--hot:#ff4057;--ink:#eee;--soft:#a2a2a2;--faint:#7d7d7d;--edge:clamp(24px,8.3vw,120px)}
+*{box-sizing:border-box}
+html{background:var(--ground);color:var(--ink);font:15px/1.7 "marrow text",ui-monospace,Menlo,monospace;font-variant-ligatures:none;-webkit-text-size-adjust:100%}
+body{margin:0;padding:56px var(--edge) 220px;background:radial-gradient(560px 400px at 12% 120px,#dc1f3a24,transparent 70%) no-repeat}
+p,h1,h2{margin:0}
+button{appearance:none;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer}
+a{color:var(--hot);text-decoration:none}
+a:hover,.acts button:hover{color:#fff;text-decoration:underline;text-decoration-color:var(--red);text-underline-offset:5px}
+:focus-visible{outline:1px solid var(--hot);outline-offset:3px}
+canvas{display:block;image-rendering:pixelated}
+h1{display:flex;gap:2px;margin-left:-8px}
+h1 canvas{width:min(120px,14vw)}
+.lead{margin-top:18px;max-width:64ch}
+.soft{color:var(--soft);max-width:64ch}
+.go{display:flex;flex-wrap:wrap;gap:6px 28px;margin-top:16px}
+.bar{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin:44px calc(-1*var(--edge)) 0;padding:14px var(--edge);background:#0a0a0af2}
+.bar button{padding:2px 0;letter-spacing:.05em;text-transform:uppercase;border-bottom:3px solid transparent}
+.bar button:hover{color:var(--hot)}
+.bar button[aria-pressed=true]{border-color:var(--red)}
+.bar small{font-size:1em;color:var(--faint)}
+#find{appearance:none;-webkit-appearance:none;width:220px;padding:4px 10px;border:1px solid #4a4a4a;border-radius:0;background:var(--ground);color:#fff;caret-color:var(--hot);font:inherit}
+#find:focus{outline:none;border-color:var(--red)}
+h2{margin-top:44px;font:400 21px/1.3 "marrow cond",monospace;letter-spacing:.04em;text-transform:uppercase;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:10px;margin:14px -10px 0}
+.grid button{display:grid;justify-items:center;gap:8px;padding:16px 4px 10px;color:var(--soft);font-size:13px;line-height:1.3}
+.grid canvas{width:96px;height:96px}
+.grid button:hover,.grid button[aria-pressed=true]{color:#fff;background:#dc1f3a1f}
+#none{margin-top:44px;color:var(--soft)}
+#tray{position:fixed;inset:auto 0 0;z-index:2;display:flex;align-items:center;gap:28px;padding:14px var(--edge);background:#120708;border-top:2px solid var(--red)}
+[hidden]{display:none!important}
+#tray canvas{width:144px;height:144px;flex:none}
+#tray strong{font:400 21px/1.3 "marrow cond",monospace;letter-spacing:.04em;text-transform:uppercase}
+.acts{display:flex;flex-wrap:wrap;gap:4px 24px;margin-top:6px;color:var(--hot)}
+#said{color:var(--soft);min-height:1.7em}
+#shut{margin-left:auto;align-self:start;color:var(--soft)}
+footer{margin-top:96px;color:var(--faint);font-size:13px}
+@media (max-width:640px){.grid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}.grid canvas{width:72px;height:72px}#tray{gap:16px}#tray canvas{width:96px;height:96px}}
+</style>
+<h1 aria-label="hemoji"></h1>
+<p class="lead">Emoji that bleed. <span id="count"></span> icons, every cell placed by code written for this set.</p>
+<p class="soft">Click one to copy it or take it as SVG, PNG or GIF. The GIFs beat and drip, and are 128 pixels square so you can add them to Slack or Discord as your own emoji.</p>
+<p class="go"><a href="hemoji.zip" download>download them all</a><a href="./">made for marrow</a></p>
+<div class="bar"><input id="find" type="search" placeholder="find an icon" aria-label="Find an icon"><span id="kinds" style="display:contents"></span></div>
+<main></main>
+<p id="none" hidden>Nothing by that name. Try "sad", "git" or "vampire".</p>
+<section id="tray" aria-label="The icon you picked" hidden>
+  <canvas></canvas>
+  <div><strong></strong>
+    <p class="acts"><button id="copy">copy picture</button><button id="code">copy SVG</button><a data-as="svg/svg">SVG</a><a data-as="png/png">PNG 128</a><a data-as="png-512/png">PNG 512</a><a data-as="gif/gif">GIF</a></p>
+    <p id="said" role="status"></p></div>
+  <button id="shut">close</button>
+</section>
+<footer>free to use, MIT licence. the memes are new drawings of old jokes, traced from nothing. type: OpenMono, OFL licence. <a href="licences.txt">licences</a></footer>
+<script type="module">
+import cuts from './hemoji/cuts.js'
+import { icons, fromApp, letters } from './hemoji/icons.js'
+import { svg, pixels } from './hemoji/print.js'
+
+const all = [...icons, ...fromApp(cuts)], $ = s => document.querySelector(s)
+const KINDS = { meme: 'Memes', blood: 'Blood and bones', work: 'Work', marrow: 'From the app' }
+const FRAMES = 25, still = matchMedia('(prefers-reduced-motion: reduce)')
+
+// Every canvas on show is printed 12.5 times a second, from frames kept once made.
+const kept = new Map(), seen = new Set()
+function frame(icon, size, k) {
+  const key = `${icon.name} ${size} ${k}`
+  if (!kept.has(key)) kept.set(key, new ImageData(pixels(icon, size, k < 0 ? undefined : k / FRAMES), size, size))
+  return kept.get(key)
+}
+function show(canvas, icon, size) {
+  canvas.width = canvas.height = size
+  canvas.icon = icon
+  canvas.getContext('2d').putImageData(frame(icon, size, -1), 0, 0)
+}
+const watch = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)))
+let last = -1
+requestAnimationFrame(function tick(now) {
+  requestAnimationFrame(tick)
+  const beat = Math.floor(now / 80)
+  if (beat == last || still.matches) return
+  last = beat
+  for (const c of seen) if (c.icon) c.getContext('2d').putImageData(frame(c.icon, c.width, (beat + c.icon.name.length * 3) % FRAMES), 0, 0)
+})
+
+for (const l of letters) { const c = document.createElement('canvas'); show(c, l, 240); $('h1').append(c); watch.observe(c) }
+$('#count').textContent = all.length
+
+let kind = '', picked
+const tiles = []
+for (const [k, title] of Object.entries(KINDS)) {
+  const part = document.createElement('section'), grid = document.createElement('div')
+  part.append(Object.assign(document.createElement('h2'), { textContent: title }), grid)
+  grid.className = 'grid'
+  for (const icon of all.filter(i => i.kind == k)) {
+    const b = document.createElement('button'), c = document.createElement('canvas')
+    show(c, icon, 192)
+    watch.observe(c)
+    b.append(c, icon.name.replace('marrow-', ''))
+    b.onclick = () => pick(icon, b)
+    grid.append(b)
+    tiles.push({ b, icon, part })
+  }
+  $('main').append(part)
+}
+for (const [k, title] of [['', 'All'], ...Object.entries(KINDS)]) {
+  const b = document.createElement('button')
+  b.innerHTML = `${title} <small>${k ? all.filter(i => i.kind == k).length : all.length}</small>`
+  b.onclick = () => { kind = k; sift() }
+  b.kind = k
+  $('#kinds').append(b)
+}
+function sift() {
+  const words = $('#find').value.toLowerCase().split(/\s+/)
+  for (const { b, icon } of tiles) b.hidden = !!kind && icon.kind != kind || !words.every(w => `${icon.name} ${icon.tags}`.includes(w))
+  for (const { part } of tiles) part.hidden = !part.querySelector('.grid button:not([hidden])')
+  $('#none').hidden = tiles.some(t => !t.b.hidden)
+  for (const b of $('#kinds').children) b.setAttribute('aria-pressed', b.kind == kind)
+}
+$('#find').oninput = sift
+sift()
+
+function pick(icon, from) {
+  picked = icon
+  for (const { b } of tiles) b.setAttribute('aria-pressed', b == from)
+  $('#tray').hidden = false
+  $('#tray strong').textContent = icon.name
+  $('#said').textContent = ''
+  show($('#tray canvas'), icon, 288)
+  watch.observe($('#tray canvas'))
+  for (const a of document.querySelectorAll('[data-as]')) { const [dir, end] = a.dataset.as.split('/'); a.href = `hemoji/${dir}/${icon.name}.${end}`; a.download = `${icon.name}.${end}` }
+}
+function shut() { $('#tray').hidden = true; for (const { b } of tiles) b.setAttribute('aria-pressed', false) }
+$('#shut').onclick = shut
+addEventListener('keydown', e => { if (e.key == 'Escape') shut() })
+
+const tell = (done, what) => done.then(() => $('#said').textContent = `${what} copied`, () => $('#said').textContent = 'Your browser did not allow the copy. Take the file instead.')
+$('#code').onclick = () => tell(navigator.clipboard.writeText(svg(picked)), 'SVG')
+$('#copy').onclick = () => {
+  const c = document.createElement('canvas')
+  show(c, picked, 512)
+  tell(navigator.clipboard.write([new ClipboardItem({ 'image/png': new Promise(ok => c.toBlob(ok)) })]), 'Picture')
+}
+</script>
