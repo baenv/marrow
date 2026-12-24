@@ -39,26 +39,44 @@ fn lay_out(at: Places, work: str, folders: Vec<str>) needs { std.sys.Fs } fails 
     }
 }
 
-/// Puts what changed below `work/new` in the real notes, and says which. A note that changed on disk
-/// meanwhile stays as it is. `keep` gets both sides of each change, for the undo.
-fn bring_back(at: Places, work: str, keep: str, folders: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let changed: Vec<str> = []
+/// How `bring_back` went: the ids it wrote, those that changed on disk meanwhile, and those it couldn't write.
+struct Back { changed: Vec<str> = [], left: Vec<str> = [], failed: Vec<str> = [] }
+
+/// What was not written and why, or nothing.
+fn Back.words(b: Back) -> str {
+    let out = if b.left.len() > 0 { "Not written, because it changed while Claude worked: ${files(b.left)}." } else { "" }
+    if b.failed.len() > 0 { out.push("${if out.len() > 0 { " " } else { "" }}marrow couldn't write ${files(b.failed)}.") }
+    out
+}
+
+priv fn files(ids: Vec<str>) -> str { std.text.join([id[(std.text.rfind(id, "/") ?? 0) + 1..id.len()].clone() for id in ids], ", ") }
+
+/// Puts what changed below `work/new` in the real notes. A note that changed on disk meanwhile stays as it is.
+/// `keep` gets both sides of each change, for the undo.
+fn bring_back(at: Places, work: str, keep: str, folders: Vec<str>) -> Back needs { std.sys.Fs } {
+    let out = Back {}
     for f in folders {
-        for id in notes_below("$work/new", f, "") {
+        let ids = notes_below("$work/new", f, "")
+        let bare = !ids.any({ id => (bytes_of("$work/new/$id") ?? []).len() > 0 })
+        for id in ids {
             let new = bytes_of("$work/new/$id") ?? continue
             let old = bytes_of("$work/old/$id")
-            if old == .Some(new.clone()) { continue }
-            // An empty file is a deleted note, and the index is never deleted.
-            if new.len() == 0 && (old is .None || id.ends_with("/memory/MEMORY.md")) { continue }
+            if old == .Some(new.clone()) || (new.len() == 0 && old is .None) { continue }
+            // An empty file is a deleted note. The index stays, and is empty only when every note went.
+            let index = id.ends_with("/memory/MEMORY.md")
+            if new.len() == 0 && index && !bare { continue }
             let real = "${at.claude}/projects/$id"
-            if bytes_of(real) != old { continue }
-            if old is .Some(was) { write_note("$keep/old/$id", was)? }
-            write_note("$keep/new/$id", new)?
-            if new.len() == 0 { std.sys.Fs.remove(real)? } else { write_note(real, new)? }
-            changed.push(id.clone())
+            if bytes_of(real) != old { out.left.push(id.clone()); continue }
+            let done = try {
+                if old is .Some(was) { write_note("$keep/old/$id", was)? }
+                write_note("$keep/new/$id", new)?
+                if new.len() == 0 && !index { std.sys.Fs.remove(real)? } else { write_note(real, new)? }
+                true
+            } catch { std.sys.IoError { .. } => false }
+            if done { out.changed.push(id.clone()) } else { std.sys.Fs.remove("$keep/new/$id") ?? (); out.failed.push(id.clone()) }
         }
     }
-    changed
+    out
 }
 
 /// Puts back what `bring_back` changed, but for notes that changed again since. Says how many it left.
@@ -68,9 +86,8 @@ fn take_back(at: Places, keep: str) -> u64 needs { std.sys.Fs } fails { std.sys.
         for id in notes_below("$keep/new", e.name, "") {
             let new = bytes_of("$keep/new/$id") ?? continue
             let real = "${at.claude}/projects/$id"
-            let now = bytes_of(real)
-            let same = if new.len() == 0 { now is .None } else { now == .Some(new.clone()) }
-            if !same { left += 1; continue }
+            // No file and an empty one are the same here.
+            if (bytes_of(real) ?? []) != new { left += 1; continue }
             if bytes_of("$keep/old/$id") is .Some(was) { write_note(real, was)? } else { std.sys.Fs.remove(real)? }
         }
     }
@@ -88,7 +105,7 @@ fn arguments(work: str, order: marrow.Order, reads: Vec<str>) -> Vec<str> {
     args
 }
 
-priv enum Turn { Do(marrow.Order), Undo(u64), Write(u64), Rest, Leave }
+priv enum Turn { Do(marrow.Order), Rest, Leave }
 
 /// Keeps changes that the test held back, laid out like the copies, in case you want them anyway.
 fn hold(dir: str, changes: Vec<marrow.Change>) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -98,28 +115,29 @@ fn hold(dir: str, changes: Vec<marrow.Change>) needs { std.sys.Fs } fails { std.
     }
 }
 
-/// Writes what was held back. A note that changed since stays as it is.
-fn let_go(at: Places, id: u64) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Writes what was held back. What can't be written stays there.
+fn let_go(at: Places, id: u64) -> Back needs { std.sys.Fs } {
     let dir = "${at.home}/.marrow/held/$id"
-    let changed = bring_back(at, dir, "${at.home}/.marrow/undo/$id", [e.name.clone() for e in listed("$dir/new")])?
-    std.sys.Fs.remove_tree(dir)?
-    changed
+    let back = bring_back(at, dir, "${at.home}/.marrow/undo/$id", [e.name.clone() for e in listed("$dir/new")])
+    if back.left.len() + back.failed.len() == 0 { std.sys.Fs.remove_tree(dir) ?? () }
+    back
 }
 
-/// The next thing for this thread. The one that answers the box also takes the undos.
+/// Removes the copies that a crash left behind. One younger than half a day may be at work in another window.
+fn sweep(at: Places, now: i64) needs { std.sys.Fs } {
+    for e in listed("${at.home}/.marrow/work") {
+        // Its name is the second it began, and three digits.
+        let id = std.num.parse_i64(e.name) ?? continue
+        if id / 1000 + 43_200 < now { std.sys.Fs.remove_tree("${at.home}/.marrow/work/${e.name}") ?? () }
+    }
+}
+
+/// The next request for this thread.
 priv fn next_turn(mail: u64, quick: bool) -> Turn needs { std.sys.Clock } {
     loop {
         let got = std.hot.try_with_box_mut<Mail, Turn>(mail, |mut m: Mail| {
             if m.stop { Turn.Leave }
-            else if quick && m.out.undos.len() > 0 {
-                let id = m.out.undos[0]
-                m.out.undos.retain { u => u != id }
-                Turn.Undo(id)
-            } else if quick && m.out.writes.len() > 0 {
-                let id = m.out.writes[0]
-                m.out.writes.retain { u => u != id }
-                Turn.Write(id)
-            } else if m.out.orders.find_index({ o => o.quick == quick }) is .Some(i) {
+            else if m.out.orders.find_index({ o => o.quick == quick }) is .Some(i) {
                 let order = m.out.orders[i].clone()
                 m.out.orders.retain { o => o.id != order.id }
                 Turn.Do(order)
@@ -148,6 +166,7 @@ priv fn run(cwd: str, args: Vec<str>, id: u64, mail: u64, aloud: bool) -> Option
     let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })?
     let buf = std.bytes.Bytes.new()
     let end: Option<marrow.Said> = .None
+    let until = std.sys.Clock.now() + LIMIT
     let broken = false
     loop {
         let got: Option<u64> = try { .Some(child.read_stdout_within(mut buf, 100_000_000)?) } catch {
@@ -168,6 +187,8 @@ priv fn run(cwd: str, args: Vec<str>, id: u64, mail: u64, aloud: bool) -> Option
         }
         if !tell(mail, id, news) || broken { std.sys.IoChild.abort(move child); return if broken { .Some(.End { ok: false, words: "" }) } else { .None } }
         if got == .Some(0) { break }
+        // Past the limit each read ends at once, without a word.
+        if std.sys.Clock.now() >= until { std.sys.IoChild.abort(move child); return .Some(.End { ok: false, words: "Claude took longer than ${LIMIT / 60_000_000_000} minutes, so marrow stopped it. Nothing was changed." }) }
     }
     let exit = std.sys.IoChild.close_exit(move child)?
     if end is .Some(_) { return end }
@@ -216,6 +237,7 @@ fn proven(t: marrow.Test, path: str, changes: Vec<marrow.Change>, past: Vec<str>
 
 /// The notes in `from` as the project would have them, in `to`: an emptied note is a deleted one.
 fn seat(from: str, to: str, folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$to/$folder/memory")?
     for id in notes_below(from, folder, "") {
         let text = bytes_of("$from/$id") ?? continue
         if text.len() > 0 { write_note("$to/$id", text)? }
@@ -264,11 +286,24 @@ priv fn try_out(work: str, order: marrow.Order, changes: Vec<marrow.Change>, rea
         if tests.any({ t => t.lost() }) {
             let again = [t.clone() for t in tests]
             if !tell(mail, order.id, [.Trying("asking once more, to be sure")]) { return out }
-            if !sit(work, folder, mut again, order.id % 2 != 0, order.id, mail) { out.broken = true; return out }
+            if !sit(work, folder, mut again, order.id % 2 != 0, order.id, mail) {
+                // What the first round lost still counts.
+                for t in tests { out.tests.push(t.clone()) }
+                out.broken = true
+                return out
+            }
             for i in 0..tests.len() { if tests[i].lost() && again[i].is_now is .Right { tests[i].after = again[i].after.clone(); tests[i].is_now = .Right } }
         }
         for t in tests { out.tests.push(t.clone()) }
     }
+    out
+}
+
+/// What the window hears about it.
+priv fn came(b: Back) -> Vec<marrow.Said> {
+    let out: Vec<marrow.Said> = []
+    if b.changed.len() > 0 { out.push(.Changed(b.changed.clone())) }
+    if b.words().len() > 0 { out.push(.Unwritten(b.words())) }
     out
 }
 
@@ -288,8 +323,8 @@ priv fn carry_out(at: Places, order: marrow.Order, mail: u64) needs { std.sys.Fs
             let worse = trial.worse()
             if !tell(mail, order.id, [.Tried(trial)]) { return }
             if !worse {
-                let changed = bring_back(at, work, "${at.home}/.marrow/undo/${order.id}", order.folders)?
-                if changed.len() > 0 { let _ = tell(mail, order.id, [.Changed(changed)]) }
+                let back = bring_back(at, work, "${at.home}/.marrow/undo/${order.id}", order.folders)
+                let _ = tell(mail, order.id, came(back))
             } else { hold("${at.home}/.marrow/held/${order.id}", changes)? }
         }
     }
@@ -302,16 +337,6 @@ pub fn crew(at: Places, mail: u64, quick: bool) needs { std.sys.Fs, std.sys.Proc
         match next_turn(mail, quick) {
             .Leave => return
             .Rest => std.sys.Clock.sleep(std.time.millis(100))
-            .Undo(id) => {
-                let left: Option<u64> = try { .Some(take_back(at, "${at.home}/.marrow/undo/$id")?) } catch { std.sys.IoError { .. } => .None }
-                let words = if left is .Some(n) { if n == 0 { "Undone." } else { "Undone, but for ${marrow.count(n, "note", "")} that changed again since." } } else { "The undo didn't work. The old text is in ~/.marrow/undo/$id." }
-                let _ = tell(mail, id, [.Undone(words)])
-            }
-            .Write(id) => {
-                let done: Vec<str> = let_go(at, id) ?? []
-                let _ = tell(mail, id, [.Changed(done.clone())])
-                if done.len() == 0 { let _ = tell(mail, id, [.Undone("Nothing was written: the notes changed since, or marrow couldn't use the folder.")]) }
-            }
             .Do(order) => {
                 if !tell(mail, order.id, [.Start]) { continue }
                 try { carry_out(at, order, mail)? } catch {
@@ -319,5 +344,26 @@ pub fn crew(at: Places, mail: u64, quick: bool) needs { std.sys.Fs, std.sys.Proc
                 }
             }
         }
+    }
+}
+
+/// Undoes, and writes what was held back, on a thread of its own: Claude may keep the others busy for minutes.
+/// It ends when the window closes, after what was still asked of it.
+pub fn amend(at: Places, mail: u64) needs { std.sys.Fs, std.sys.Clock } {
+    loop {
+        let got = std.hot.try_with_box_mut<Mail, (Vec<u64>, Vec<u64>, bool)>(mail, |mut m: Mail| (std.mem.replace<Vec<u64>>(mut m.out.undos, []), std.mem.replace<Vec<u64>>(mut m.out.writes, []), m.stop)) ?? ([], [], false)
+        for id in got.0 {
+            let left: Option<u64> = try { .Some(take_back(at, "${at.home}/.marrow/undo/$id")?) } catch { std.sys.IoError { .. } => .None }
+            let words = if left is .Some(n) { if n == 0 { "Undone." } else { "Undone, but for ${marrow.count(n, "note", "")} that changed again since." } } else { "The undo didn't work. The old text is in ~/.marrow/undo/$id." }
+            let _ = tell(mail, id, [.Undone(words)])
+        }
+        for id in got.1 {
+            let back = let_go(at, id)
+            let kept = if back.left.len() + back.failed.len() > 0 { "${back.words()} The new text is in ~/.marrow/held/$id." } else { "Nothing was written: marrow couldn't find the new text." }
+            let _ = tell(mail, id, if back.words().len() == 0 && back.changed.len() > 0 { came(back) } else if back.changed.len() > 0 { [.Changed(back.changed.clone()), .Unwritten(kept)] } else { [.Unwritten(kept)] })
+        }
+        if got.0.len() + got.1.len() > 0 { continue }
+        if got.2 { return }
+        std.sys.Clock.sleep(std.time.millis(100))
     }
 }

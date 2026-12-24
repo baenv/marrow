@@ -77,29 +77,22 @@ priv fn lower(s: str) -> str {
     out
 }
 
-/// Where a project's folder is. `Unsure` when a folder on the way can't be listed.
-enum Spot { Here(str), Gone, Unsure }
-
-/// Looks below `dir` for the folder that Claude Code writes as `rest`, in lower case because the disk
-/// takes either.
-priv fn on_disk(dir: str, rest: str) -> Spot needs { std.sys.Fs } {
-    let entries = std.sys.Fs.list(if dir.len() == 0 { "/" } else { dir }) ?? return .Unsure
+/// Looks below `dir` for each folder that Claude Code writes as `rest`, in lower case because the disk
+/// takes either. True when a folder on the way can't be listed, so there may be more.
+priv fn on_disk(dir: str, rest: str, mut found: Vec<str>) -> bool needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(if dir.len() == 0 { "/" } else { dir }) ?? return true
     let unsure = false
     for e in entries {
         if e.kind is .File { continue }
         let name = lower(marrow.folder_of(e.name))
-        if name == rest { return .Here("$dir/${e.name}") }
+        if name == rest { found.push("$dir/${e.name}"); continue }
         let more = std.text.strip_prefix(rest, "$name-") ?? continue
         let guarded = false
         for g in GUARDED { if e.name == g { guarded = true } }
         if guarded { unsure = true; continue }
-        match on_disk("$dir/${e.name}", more) {
-            .Here(found) => return .Here(found)
-            .Unsure => { unsure = true }
-            .Gone => ()
-        }
+        if on_disk("$dir/${e.name}", more, mut found) { unsure = true }
     }
-    if unsure { .Unsure } else { .Gone }
+    unsure
 }
 
 /// Notes whether the folder of project `p` is still there, and its name.
@@ -109,14 +102,15 @@ priv fn place(mut lib: marrow.Library, p: u64) needs { std.sys.Fs } {
     // Claude Code cuts longer names, and `-` is the root of the disk.
     if folder == "-" { lib.projects[p].path = "/"; lib.projects[p].short = "/" }
     if folder.len() >= 200 || folder.len() < 2 { return }
-    match on_disk("", lower(folder[1..folder.len()].clone())) {
-        .Here(path) => {
-            lib.projects[p].short = path[(std.text.rfind(path, "/") ?? 0) + 1..path.len()].clone()
-            lib.projects[p].path = path
-        }
-        .Gone => { lib.projects[p].gone = true }
-        .Unsure => ()
-    }
+    let found: Vec<str> = []
+    let unsure = on_disk("", lower(folder[1..folder.len()].clone()), mut found)
+    // `shop/api` and `shop-api` are spelled the same. Only a log tells them apart.
+    let cwd = lower(lib.projects[p].cwd)
+    let at = if found.len() == 1 { 0 } else { found.find_index({ f => lower(f) == cwd }) ?? found.len() }
+    if at < found.len() {
+        lib.projects[p].short = found[at][(std.text.rfind(found[at], "/") ?? 0) + 1..found[at].len()].clone()
+        lib.projects[p].path = found[at].clone()
+    } else if found.len() == 0 && !unsure { lib.projects[p].gone = true }
 }
 
 /// Everything marrow knows. Notes go in first, so that logs of any project can point at them.

@@ -51,16 +51,19 @@ priv fn window(move state: marrow.view.State, fonts: str, known: marrow.Library,
     let desk = Desk { page: move state, mail }
     desk.page.live = true
     desk.page.able = true
+    sweep(from, known.now)
     scope {
         let job = fork { follow(from, known, mail) }
         let chat = fork { crew(from, mail, true) }
         let rest = fork { crew(from, mail, false) }
+        let fast = fork { amend(from, mail) }
         ui.dispatch_with(mut scene, mut desk, .Listen, desk_draw, desk_on)
         sh.run_with(mut scene, mut desk, 16, desk_draw, desk_on)
         while std.hot.try_with_box_mut<Mail, bool>(mail, |mut m: Mail| { m.stop = true; true }) is .None { std.sys.Clock.sleep(std.time.millis(1)) }
         std.tasks.Task.join_ok(move job)
         std.tasks.Task.join_ok(move chat)
         std.tasks.Task.join_ok(move rest)
+        std.tasks.Task.join_ok(move fast)
     }
     let _ = std.hot.try_box_drop<Mail>(mail)
     0

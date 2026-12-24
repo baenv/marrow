@@ -226,5 +226,10 @@ test "a change is tested blind, and a lost answer holds it back" {
     t.tests[1].is_now = .Right
     assert !t.worse() && t.verdict() == "It works: 1 of 2 right before, 2 of 2 after."
     assert Trial {}.verdict().starts_with("Not tested") && !Trial { broken: true }.worse()
+    // A test that broke off after it found a loss still holds the change back.
+    t.broken = true
+    assert !t.worse() && t.verdict().starts_with("Not tested")
+    t.tests[1].is_now = .Wrong
+    assert t.worse() && t.verdict().starts_with("The new notes lose")
     assert t.changes[0].lines() == (["uses npm"], ["uses pnpm"])
 }

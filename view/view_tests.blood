@@ -427,7 +427,15 @@ test "resolve works on its note in the background, and can be stopped and undone
     let _ = on(mut s, .Resolve(i), ui.Cmds.new<Msg>())
     let second = s.jobs[1].id
     assert second != job
+    // Another project's notes stay out of its reach.
+    let home = s.lib.projects[s.lib.notes[i].project].folder.clone()
+    assert s.out.orders[1].folders == [home.clone()]
+    let other = s.lib.notes.find_index({ n => !n.id.starts_with("$home/") }) ?? 99
+    told(mut s, second, .Text("[[ok ${s.lib.notes[other].id}]]"))
+    assert s.out.checked.len() == 1
     let _ = on(mut s, .Stop(second), ui.Cmds.new<Msg>())
+    // Stopped while it waited, so its start comes too late.
+    told(mut s, second, .Start)
     told(mut s, second, .End { ok: false, words: "" })
     assert s.jobs[1].stage is .Stopped && s.out.stops == [second]
     // A stop that comes when the notes are written says so, and leaves the undo.
@@ -485,6 +493,10 @@ test "the blood runs while Claude works, and the test shows what the fix did" {
     // You may know better than the test.
     for _ in 0..2 { let _ = on(mut s, .Write(second), ui.Cmds.new<Msg>()) }
     assert s.out.writes == [second]
+    told(mut s, second, .Unwritten("It changed."))
+    assert s.jobs[1].stage is .Held
+    let _ = on(mut s, .Write(second), ui.Cmds.new<Msg>())
+    assert s.out.writes == [second, second]
     told(mut s, second, .Changed(["p/memory/a.md"]))
     assert s.jobs[1].stage is .Done && s.jobs[1].changed.len() == 1
 }
@@ -528,4 +540,23 @@ test "the notes to fix can be shown without those to check" {
     assert fix > 0 && s.count(.Care) > 0 && fix + s.count(.Care) == both
     let _ = on(mut s, .Show(.Care), ui.Cmds.new<Msg>())
     assert s.count(.Care) == both
+}
+
+test "a fix that wasn't written doesn't say it was" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.able = true
+    s.project = 1
+    s.draft = "fix it"
+    let _ = on(mut s, .Send, ui.Cmds.new<Msg>())
+    let home = s.lib.projects[0].folder.clone()
+    assert s.out.orders[0].folders == [home.clone()] && s.out.orders[0].prompt.contains("copies are of the notes of $home only")
+    let id = s.jobs[0].id
+    for said in [marrow.Said.Start, .Text("I corrected it.\n[[ask More? | yes | no]]"), .Unwritten("Not written: a.md."), .End { ok: true, words: "" }] { told(mut s, id, said) }
+    assert s.jobs[0].stage is .Failed && s.jobs[0].answer.ends_with("Not written: a.md.") && stage_word(s.jobs[0]) == "not written"
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    // The answer to a question goes on in the same project.
+    let _ = on(mut s, .Project(0), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .Pick(id, 0, 0), ui.Cmds.new<Msg>())
+    assert s.out.orders[1].folders == [home]
 }

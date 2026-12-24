@@ -13,9 +13,10 @@ namespace marrow
     pub past: Vec<(str, str)> = []
 }
 
-/// What comes back. `Changed` holds the ids of notes that marrow wrote, `Undone` says how that went.
+/// What comes back. `Changed` holds the ids of notes that marrow wrote, `Unwritten` says which it left and why,
+/// `Undone` says how that went.
 /// `Trying` is a step of the test, and `Tried` how the test went.
-@derive(Eq) pub enum Said { Start, Text(str), Step(str), Trying(str), Tried(Trial), Changed(Vec<str>), End { ok: bool, words: str }, Undone(str) }
+@derive(Eq) pub enum Said { Start, Text(str), Step(str), Trying(str), Tried(Trial), Changed(Vec<str>), Unwritten(str), End { ok: bool, words: str }, Undone(str) }
 
 pub const SYSTEM: str = "You work inside marrow, a Mac app that shows the memory notes Claude Code saved, and whether Claude uses them. The user types a request in a box, or presses \"resolve\" on a note. You steer the app's window, answer questions about the notes, and correct notes.
 

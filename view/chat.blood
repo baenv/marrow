@@ -11,6 +11,8 @@ pub struct Job {
     pub id: u64
     pub words: str
     pub note: Option<str> = .None
+    /// The one project whose notes it may change, or nothing for all of them.
+    folder: str = ""
     pub stage: Stage = .Waiting
     pub step: str = ""
     pub answer: str = ""
@@ -22,6 +24,8 @@ pub struct Job {
     pub trial: Option<marrow.Trial> = .None
     /// The proof and the changed lines are unfolded.
     pub whole: bool = false
+    /// Some of it wasn't written.
+    lost: bool = false
     /// You had it written although the test held it back.
     sent: bool = false
     /// Steps so far, and those of the test.
@@ -71,7 +75,7 @@ priv fn kind_key(k: marrow.Kind) -> str {
 priv fn tab_key(t: Tab) -> str { match t { .All => "all", .Used => "used", .Unused => "unused", .Care => "care", .Gone => "gone" } }
 
 /// Everything Claude needs to know about the window to answer without looking around.
-priv fn State.brief(s: State, words: str) -> str {
+priv fn State.brief(s: State, words: str, folder: str) -> str {
     let out = "The window now: page ${if s.page is .Flow { "flow" } else { "notes" }}, tab ${if s.only is .Some(a) { advice_word(a) } else { tab_key(s.tab) }}"
     out.push(if s.project > 0 { ", project ${s.lib.projects[s.project - 1].folder}" } else { ", all projects" })
     if s.kind is .Some(k) { out.push(", kind ${kind_key(k)}") }
@@ -89,18 +93,21 @@ priv fn State.brief(s: State, words: str) -> str {
         out.push("user: ${s.jobs[i].words}\nyou: ${s.jobs[i].answer}\n")
         for a in s.jobs[i].asks { out.push("you asked: ${a.question} (${std.text.join(a.options, " | ")})\n") }
     }
+    if folder.len() > 0 { out.push("\nYour copies are of the notes of $folder only. To have a note of another project changed, write [[resolve ID]] for it.\n") }
     out.push("\nThe request:\n$words")
     out
 }
 
-priv fn State.order(mut s: State, words: str, prompt: str, note: Option<str>, project: Option<u64>) {
+/// `folder` is the project it is about, or nothing for all of them.
+priv fn State.order(mut s: State, words: str, prompt: str, note: Option<str>, folder: str) {
     let id = std.num.max(s.lib.now, 0).to_u64() * 1000 + s.jobs.len()
-    let reads: Vec<str> = []
-    for p in 0..s.lib.projects.len() {
-        if project is .Some(only) { if only != p { continue } }
-        if s.lib.projects[p].path.len() > 0 { reads.push(s.lib.projects[p].path.clone()) }
+    let (folders, reads): (Vec<str>, Vec<str>) = ([], [])
+    for p in s.lib.projects {
+        if folder.len() > 0 && p.folder != folder { continue }
+        folders.push(p.folder.clone())
+        if p.path.len() > 0 { reads.push(p.path.clone()) }
     }
-    let text = s.brief(prompt)
+    let text = s.brief(prompt, folder)
     let past: Vec<(str, str)> = []
     for n in s.lib.notes {
         let mine: u64 = 0
@@ -112,16 +119,16 @@ priv fn State.order(mut s: State, words: str, prompt: str, note: Option<str>, pr
             mine += 1
         }
     }
-    s.out.orders.push(marrow.Order { past, id, prompt: text, folders: [p.folder.clone() for p in s.lib.projects], reads, quick: note is .None })
-    s.jobs.push(Job { id, words: words.clone(), note: note.clone() })
+    s.out.orders.push(marrow.Order { past, id, prompt: text, folders, reads, quick: note is .None })
+    s.jobs.push(Job { id, words: words.clone(), note: note.clone(), folder: folder.clone() })
 }
 
 /// Sends what is in the box.
 fn State.send(mut s: State) {
     let words = std.text.trim(s.draft)
     if !s.able || words.len() == 0 { return }
-    let project: Option<u64> = if s.open is .Some(i) { .Some(s.lib.notes[i].project) } else if s.project > 0 { .Some(s.project - 1) } else { .None }
-    s.order(words, words, .None, project)
+    let folder = if s.open is .Some(i) { s.lib.projects[s.lib.notes[i].project].folder.clone() } else if s.project > 0 { s.lib.projects[s.project - 1].folder.clone() } else { "" }
+    s.order(words, words, .None, folder)
     s.draft = ""
     s.talking = true
 }
@@ -149,7 +156,7 @@ fn State.reply(mut s: State, id: u64) {
     if s.jobs[j].note is .Some(n) { full.push("This is about the note $n.\n") }
     s.jobs[j].replied = true
     s.talking = true
-    s.order(std.text.join(short, ", "), full, .None, .None)
+    s.order(std.text.join(short, ", "), full, .None, s.jobs[j].folder.clone())
 }
 
 fn Job.any_picked(j: Job) -> bool { j.asks.any { a => a.picked.contains(true) } }
@@ -160,8 +167,7 @@ fn State.resolve(mut s: State, i: u64) {
     if !s.able || s.busy(id) || s.lib.notes[i].advice is .Gone { return }
     let ask = "Resolve the note $id. marrow says of it: \"${s.lib.notes[i].why}\" Read it, and check what it claims against the project's folder if you can read that. If it is still right and only went unread or unchanged for long, write [[ok $id]] and change nothing. Otherwise correct what is wrong, in the note or in the MEMORY.md beside it. If another note says the same, keep the better one with everything both say, and delete the other. Then say in one or two sentences what you found and did."
     let words = "resolve ${s.lib.notes[i].title}"
-    let project = s.lib.notes[i].project
-    s.order(words, ask, .Some(id), .Some(project))
+    s.order(words, ask, .Some(id), s.lib.projects[s.lib.notes[i].project].folder.clone())
 }
 
 /// The message a command stands for: the same one a click sends.
@@ -196,7 +202,8 @@ priv fn State.message(s: State, verb: str, arg: str) -> Option<Msg> {
 pub fn State.hear(mut s: State, id: u64, said: marrow.Said, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let j = s.jobs.find_index({ j => j.id == id }) ?? return move cmds
     match said {
-        .Start => { s.jobs[j].stage = .Working; s.jobs[j].step = "thinking"; stir(mut s, mut cmds) }
+        // One that was stopped while it waited stays stopped.
+        .Start => { if !(s.jobs[j].stage is .Waiting) { return move cmds }; s.jobs[j].stage = .Working; s.jobs[j].step = "thinking"; stir(mut s, mut cmds) }
         .Step(words) => { s.jobs[j].step = words.clone(); s.jobs[j].steps += 1 }
         .Trying(words) => { s.jobs[j].step = words.clone(); s.jobs[j].trying += 1 }
         .Tried(t) => { s.jobs[j].trial = .Some(t.clone()) }
@@ -207,7 +214,12 @@ pub fn State.hear(mut s: State, id: u64, said: marrow.Said, move cmds: ui.Cmds<M
                 s.jobs[j].answer.push(words)
             }
             for c in found {
-                if c.0 == "ok" { if s.lib.notes.any({ n => n.id == c.1 }) { s.out.checked.push(c.1.clone()) }; continue }
+                if c.0 == "ok" {
+                    // Only a note it was asked about.
+                    let mine = if s.jobs[j].note is .Some(n) { c.1 == n } else { s.jobs[j].folder.len() == 0 || c.1.starts_with("${s.jobs[j].folder}/") }
+                    if mine && s.lib.notes.any({ n => n.id == c.1 }) { s.out.checked.push(c.1.clone()) }
+                    continue
+                }
                 if c.0 == "ask" || c.0 == "pick" {
                     let bare = std.text.replace(std.text.replace(c.1, "`", ""), "**", "")
                     let parts = [std.text.trim(x) for x in std.text.split(bare, "|") if std.text.trim(x).len() > 0]
@@ -228,10 +240,16 @@ pub fn State.hear(mut s: State, id: u64, said: marrow.Said, move cmds: ui.Cmds<M
             // The stop came when the notes were already written.
             if s.jobs[j].stage is .Stopped { s.jobs[j].answer = "Stopped too late: the notes were already changed." }
         }
+        .Unwritten(words) => {
+            s.jobs[j].lost = true
+            s.jobs[j].answer.push("\n\n$words")
+            // You can try again.
+            if s.jobs[j].stage is .Held { s.jobs[j].sent = false }
+        }
         .End { ok, words } => {
             if s.jobs[j].stage is .Stopped { return move cmds }
             let held = if s.jobs[j].trial is .Some(t) { t.worse() } else { false }
-            s.jobs[j].stage = if !ok { .Failed } else if held { .Held } else { .Done }
+            s.jobs[j].stage = if !ok || (s.jobs[j].lost && s.jobs[j].changed.len() == 0) { .Failed } else if held { .Held } else { .Done }
             stir(mut s, mut cmds)
             if !ok { s.jobs[j].answer = if words.len() > 0 { words.clone() } else { "Claude stopped before it was done." } }
             else if s.jobs[j].answer.len() == 0 && s.jobs[j].asks.len() == 0 { s.jobs[j].answer = "Done." }
@@ -260,8 +278,16 @@ priv fn press(mut v: ui.View<Msg>, key: str, words: str, name: str, move msg: Ms
     }
 }
 
-priv fn stage_word(j: Job) -> str {
-    match j.stage { .Waiting => "waiting", .Working => j.step.clone(), .Done => if j.trial is .Some(t) { if t.broken || t.tests.len() == 0 { "done, not tested" } else if j.sent { "written anyway" } else { "done and tested" } } else { "done" }, .Held => "not written", .Failed => "didn't work", .Stopped => "stopped" }
+fn stage_word(j: Job) -> str {
+    match j.stage { .Waiting => "waiting", .Working => j.step.clone(), .Done => if j.trial is .Some(t) { if t.broken || t.tests.len() == 0 { "done, not tested" } else if j.sent { "written anyway" } else { "done and tested" } } else { "done" }, .Held => "not written", .Failed => if j.lost { "not written" } else { "didn't work" }, .Stopped => "stopped" }
+}
+
+/// A note's file and its project, for a line that may name notes of several projects.
+fn State.where_is(s: State, id: str) -> str {
+    let at = std.text.rfind(id, "/memory/") ?? return id.clone()
+    let folder = id[0..at].clone()
+    let file = id[at + 8..id.len()].clone()
+    if s.lib.projects.find_index({ p => p.folder == folder }) is .Some(p) { "$file in ${s.lib.projects[p].name}" } else { file }
 }
 
 /// How a request stands: the step it is on, or its answer, with the way to stop or undo it.
@@ -276,15 +302,14 @@ fn report(mut v: ui.View<Msg>, s: State, j: Job, most: u64, w: f32, p: Look) {
         else if j.changed.len() > 0 { press(mut v, "undo", "undo", "Undo: ${j.words}", .Undo(j.id), p) }
     }
     vein(mut v, j, s.still, w, p)
-    if j.trial is .Some(t) { if !busy { trial(mut v, j, t, s.still, w, p) } }
+    if j.trial is .Some(t) { if !busy { trial(mut v, s, j, t, w, p) } }
     if j.answer.len() > 0 { prose(mut v, "answer", strips(j.answer, [], w, 12.5), most, w, 12.5, p.body, p) }
     if j.asks.len() > 0 && !busy { asks(mut v, j, w, p) }
     if j.changed.len() > 0 {
         let names = ""
         for id in j.changed {
             if names.len() > 0 { names.push(", ") }
-            let at = std.text.rfind(id, "/memory/") ?? 0
-            names.push(id[std.num.min(at + 8, id.len())..id.len()].clone())
+            names.push(s.where_is(id))
         }
         para(mut v, "changed", "changed: $names", w, 12.0, TEXT, p.faint)
     }

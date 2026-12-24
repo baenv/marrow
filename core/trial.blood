@@ -117,7 +117,8 @@ pub fn both_say(changes: Vec<Change>, quote: str) -> bool {
 /// The old notes got it right, and the new ones don't.
 pub fn Test.lost(t: Test) -> bool { t.was is .Right && !(t.is_now is .Right) }
 
-pub fn Trial.worse(t: Trial) -> bool { !t.broken && t.tests.any({ q => q.lost() }) }
+/// A lost answer counts even when the test broke off after it.
+pub fn Trial.worse(t: Trial) -> bool { t.tests.any({ q => q.lost() }) }
 
 pub fn Trial.before(t: Trial) -> u64 { t.tests.count { q => q.was is .Right } }
 pub fn Trial.after(t: Trial) -> u64 { t.tests.count { q => q.is_now is .Right } }
@@ -125,10 +126,10 @@ pub fn Trial.after(t: Trial) -> u64 { t.tests.count { q => q.is_now is .Right } 
 /// What the test says, in one line.
 pub fn Trial.verdict(t: Trial) -> str {
     let n = t.tests.len()
+    if t.worse() { return "The new notes lose ${count(t.tests.count({ q => q.lost() }), "right answer", "")}." }
     if t.broken { return "Not tested: the test didn't run to its end." }
     if n == 0 { return "Not tested: nothing in the project or in your messages proves an answer." }
     let (b, a) = (t.before(), t.after())
-    if t.worse() { return "The new notes lose ${count(t.tests.count({ q => q.lost() }), "right answer", "")}." }
     if a > b { return "It works: $b of $n right before, $a of $n after." }
     if a == n { return "Nothing lost: $a of $n right before and after." }
     "No better: $a of $n right before and after."

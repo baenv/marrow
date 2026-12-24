@@ -116,11 +116,11 @@ priv fn side(mut v: ui.View<Msg>, key: str, name: str, m: marrow.Mark, said: str
 }
 
 /// The test of a change: the score, then each question with both answers. The proofs and the changed lines unfold.
-fn trial(mut v: ui.View<Msg>, j: Job, t: marrow.Trial, still: bool, w: f32, p: Look) {
-    let since = if still { SETTLE } else { j.ended }
+fn trial(mut v: ui.View<Msg>, s: State, j: Job, t: marrow.Trial, w: f32, p: Look) {
+    let since = if s.still { SETTLE } else { j.ended }
     v.col("trial", ui.Box { w: .Fixed(w), gap: 4.0, pad: ui.Insets { top: 4.0, bottom: 6.0 } }) { mut v =>
         para(mut v, "verdict", t.verdict(), w, 12.5, BOLD, if t.worse() || t.broken { p.red } else { p.text })
-        if t.tests.len() > 0 && !t.broken {
+        if t.tests.len() > 0 && (!t.broken || t.worse()) {
             score(mut v, "was", "before", [q.was for q in t.tests], 0, since, w, p)
             score(mut v, "now", "after", [q.is_now for q in t.tests], t.tests.len() * 9 + 12, since, w, p)
             for i in 0..t.tests.len() {
@@ -140,7 +140,7 @@ fn trial(mut v: ui.View<Msg>, j: Job, t: marrow.Trial, still: bool, w: f32, p: L
                 let c: view marrow.Change = t.changes[i]
                 let (out, into) = c.lines()
                 v.col("c$i", ui.Box { w: .Fixed(w), gap: 2.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
-                    word(mut v, "f", "${last_part(c.id)}${if c.new.len() == 0 { ", deleted" } else if c.old.len() == 0 { ", new" } else { "" }}", 12.5, BOLD, p.text)
+                    word(mut v, "f", "${s.where_is(c.id)}${if c.new.len() == 0 { ", deleted" } else if c.old.len() == 0 { ", new" } else { "" }}", 12.5, BOLD, p.text)
                     for k in 0..std.num.min(out.len(), 12) { quote(mut v, "o$k", "-", out[k], [], 4, w, p.dim, p) }
                     for k in 0..std.num.min(into.len(), 12) { quote(mut v, "n$k", "+", into[k], [], 4, w, p.red, p) }
                 }

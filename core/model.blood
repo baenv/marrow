@@ -55,6 +55,8 @@ pub struct Project {
     pub called: str = ""
     /// The folder's name as found on disk, for when `called` is empty. Empty when it isn't known either.
     pub short: str = ""
+    /// The full path a session ran in, when it is spelled like `folder`.
+    pub cwd: str = ""
     /// Where the folder is, when the disk says so.
     pub path: str = ""
     /// The folder is no longer on disk, so Claude can't load these notes. They stay in the history only.

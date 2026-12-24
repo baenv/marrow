@@ -76,6 +76,7 @@ pub fn Library.add_log(mut lib: Library, project: u64, move log: Log, session: s
     if log.start > 0 && log.start < lib.since { lib.since = log.start }
     if !helper {
         if fresh { lib.projects[project].sessions += 1 }
+        if folder_of(log.cwd) == lib.projects[project].folder { lib.projects[project].cwd = log.cwd.clone() }
         let base = std.text.rfind(log.cwd, "/") ?? log.cwd.len()
         if base + 1 < log.cwd.len() { lib.projects[project].called = log.cwd[base + 1..log.cwd.len()].clone() }
         let index = "${lib.projects[project].folder}/memory/MEMORY.md"

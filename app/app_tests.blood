@@ -173,8 +173,8 @@ test "changes go from the copies to the notes, and back" {
         put("$work/new/$SHOP/elsewhere.md", "not a note")?
         // Someone else wrote this one meanwhile.
         put("$dir/busy.md", "three")?
-        let changed = bring_back(at(), work, keep, [SHOP])?
-        assert changed.len() == 3
+        let back = bring_back(at(), work, keep, [SHOP])
+        assert back.changed.len() == 3 && back.left == ["$SHOP/memory/busy.md"] && back.words().ends_with("worked: busy.md.")
         assert read_text("$dir/pnpm.md") == "better" && read_text("$dir/more.md") == "new" && read_text("$dir/busy.md") == "three"
         assert !std.sys.Fs.exists("$dir/twin.md")? && read_text("$dir/MEMORY.md").contains("pnpm") && !std.sys.Fs.exists("$ROOT/$SHOP/elsewhere.md")?
         put("$dir/pnpm.md", "mine")?
@@ -214,7 +214,50 @@ test "a proof has to be where Claude says it is" {
         put("$ROOT/$SHOP/memory/a.md", "one")?
         put("$ROOT/$SHOP/memory/c.md", "three")?
         hold("/h/.marrow/held/7", [found[0].clone(), marrow.Change { id: "$SHOP/memory/c.md", old: "three", new: "" }])?
-        assert let_go(at(), 7)?.len() == 2 && read_text("$ROOT/$SHOP/memory/a.md") == "two" && !std.sys.Fs.exists("$ROOT/$SHOP/memory/c.md")?
+        assert let_go(at(), 7).changed.len() == 2 && !std.sys.Fs.exists("/h/.marrow/held/7")? && read_text("$ROOT/$SHOP/memory/a.md") == "two" && !std.sys.Fs.exists("$ROOT/$SHOP/memory/c.md")?
         assert take_back(at(), "/h/.marrow/undo/7")? == 0 && read_text("$ROOT/$SHOP/memory/a.md") == "one" && read_text("$ROOT/$SHOP/memory/c.md") == "three"
+    }
+}
+
+test "a held fix that can't be written is kept" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        put("$ROOT/$SHOP/memory/a.md", "mine")?
+        hold("/h/.marrow/held/7", [marrow.Change { id: "$SHOP/memory/a.md", old: "one", new: "two" }])?
+        let back = let_go(at(), 7)
+        assert back.changed.len() == 0 && back.left.len() == 1 && came(back).len() == 1
+        assert read_text("$ROOT/$SHOP/memory/a.md") == "mine" && read_text("/h/.marrow/held/7/new/$SHOP/memory/a.md") == "two"
+    }
+}
+
+test "when every note goes the index is emptied, and the test still has a room" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        shop()?
+        let ids = notes_below(ROOT, SHOP, "")
+        lay_out(at(), "/w", [SHOP])?
+        for id in ids { put("/w/new/$id", "")? }
+        seat("/w/new", "/w/b", SHOP)?
+        assert std.sys.Fs.exists("/w/b/$SHOP/memory")? && notes_below("/w/b", SHOP, "").len() == 0
+        assert bring_back(at(), "/w", "/k", [SHOP]).changed.len() == ids.len()
+        assert notes_below(ROOT, SHOP, "") == ["$SHOP/memory/MEMORY.md"] && read_text("$ROOT/$SHOP/memory/MEMORY.md") == ""
+        assert take_back(at(), "/k")? == 0 && notes_below(ROOT, SHOP, "").len() == ids.len() && read_text("$ROOT/$SHOP/memory/MEMORY.md").contains("pnpm")
+    }
+}
+
+test "two folders that are spelled the same: a log says which, or nothing does" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        for d in ["/h/work/shop/api", "/h/work/shop-api"] { std.sys.Fs.make_dir_all(d)? }
+        put("$ROOT/-h-work-shop-api/memory/MEMORY.md", "")?
+        let lib = scan(at())
+        assert lib.projects[0].path == "" && !lib.projects[0].gone
+        put("$ROOT/-h-work-shop-api/s1.jsonl", std.text.replace(said("user", words("hi"), 1), "/h/work/shop", "/h/work/shop-api"))?
+        assert scan(at()).projects[0].path == "/h/work/shop-api"
+    }
+}
+
+test "copies that a crash left behind go, those at work stay" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        for d in ["1798000000001", "1798090000000", "mine"] { put("/h/.marrow/work/$d/new/a.md", "x")? }
+        sweep(at(), 1_798_100_000)
+        assert [e.name.clone() for e in listed("/h/.marrow/work")] == ["1798090000000", "mine"]
     }
 }
