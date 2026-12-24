@@ -7,8 +7,8 @@ Package {
         Dep { name: "marrow" }
         Dep { name: "marrow.view" }
         // Blood 0.0.21 with a faster `LayerBand.place`, from our fork. Go back to `.Blood` when a release has it.
-        Dep { name: "ui", source: .Git { url: "https://github.com/baenv/blood.git", rev: "4dc1b614b2562b8bfc6f906d8f40759e01c456cb", path: "pkg/ui" }, caps: [], allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
-        Dep { name: "ui.web", source: .Git { url: "https://github.com/baenv/blood.git", rev: "4dc1b614b2562b8bfc6f906d8f40759e01c456cb", path: "pkg/ui/web" }, caps: [] }
+        Dep { name: "ui", source: .Git { url: "https://github.com/baenv/blood.git", rev: "d147fec8b27f3a135d362d6a17ca80bc0830e10d", path: "pkg/ui" }, caps: [], allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.web", source: .Git { url: "https://github.com/baenv/blood.git", rev: "d147fec8b27f3a135d362d6a17ca80bc0830e10d", path: "pkg/ui/web" }, caps: [] }
     ]
     ffi: Ffi { symbols: ["open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*", "open_stage", "ask_stage", "find_stage", "play_stage", "tell_stage", "tell_verdicts"] }
 }
