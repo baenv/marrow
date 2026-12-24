@@ -169,7 +169,7 @@ fn kinds(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
     let tight = w < 480.0
     let size: f32 = 12.0
     let all: [(marrow.Kind, str, str); 5] = [(.User, "about you", "you"), (.Feedback, "corrections", if w < 352.0 { "fixes" } else { "corrections" }), (.Project, "project", "project"), (.Reference, "links", "links"), (.Index, "index", "index")]
-    // No vessel starts from the index: it is the wall in the middle.
+    // No vessel starts from the index: it is the heart in the middle.
     let shown: u64 = if s.page is .Flow { 4 } else { 5 }
     let names: Vec<str> = [if tight { all[i].2.clone() } else { all[i].1.clone() } for i in 0..shown]
     let tails: Vec<str> = ["[${s.of_kind(all[i].0)}]" for i in 0..shown]

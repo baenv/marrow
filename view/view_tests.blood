@@ -302,16 +302,20 @@ test "the panel unfolds, and folds again for the next note" {
     }
 }
 
-test "on a phone the fates stand apart, in order, inside the drawing" {
-    let s = State { lib: sample(1_798_100_000), page: .Flow }
-    let f = s.flow()
-    let y = f.level(300.0, 30.0, 520.0)
-    let last: f32 = 0.0 - FATE
-    for k in 0..4u64 {
-        if !f.ever[k] { continue }
-        assert y[k] - last >= FATE - 0.01 && y[k] <= 520.0 - FATE * 0.5 + 0.01
-        last = y[k]
+test "the heart fits its box, and a beat squeezes it" {
+    let (rest, tight): (u64, u64) = (0, 0)
+    for j in 0..120u64 {
+        for i in 0..90u64 {
+            let (x, y) = (i.to_f32() * 0.022 - 0.99, j.to_f32() * 0.022 - 1.4)
+            let there = flesh(x, y, 0.0) is .Some(_)
+            if there { assert x > 0.0 - HEART_WIDE && x < HEART_WIDE && y > 0.0 - HEART_UP && y < HEART_DOWN }
+            // The ventricles, under the atria.
+            if y > 0.45 { if there { rest += 1 }; if flesh(x, y, 1.0) is .Some(_) { tight += 1 } }
+        }
     }
+    assert rest > 400 && tight < rest
+    // Vessels end behind it.
+    assert flesh(-0.3, -0.4, 0.0) is .Some(_) && flesh(0.3, 0.4, 0.0) is .Some(_)
 }
 
 test "links open the notes they name" {

@@ -317,37 +317,6 @@ priv fn bead(mut v: ui.View<Msg>, shape: Shape, p: Look) {
     }
 }
 
-const GATE: f32 = 18.0
-
-/// The index, as the wall every vessel passes, and the heart that pumps them. `beat` swells it.
-priv fn gate(mut v: ui.View<Msg>, x: f32, h: f32, w: f32, top: f32, tall: f32, beat: f32, p: Look) {
-    let rows = (tall / SCREEN).to_u64()
-    let flush = (beat * 14.0).to_u64()
-    let knock = flush.to_f32() / 14.0
-    let wide = 3.2 + 1.5 * knock
-    v.stack("gate", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        v.decorative()
-        for part in 0..(rows + 23) / 24 {
-            v.col_rev("g${part}", 1 | (flush << 1) | ((x * 2.0).to_u64() << 5) | ((top * 2.0).to_u64() << 20) | (rows << 36), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-                v.canvas_static("c", ui.Size { w, h }) { mut c =>
-                    for j in part * 24..std.num.min(part * 24 + 24, rows) {
-                        for i in 0..10u64 {
-                            let d = (i.to_f32() - 4.5 + (if j % 2 == 0 { 0.0 } else { 0.5 })) / wide
-                            if d * d >= 1.0 { continue }
-                            let edge = std.num.min(j, rows - 1 - j).to_f32()
-                            let clot = 0.22 * (mist(i.to_f32() * 0.6 + 3.0, j.to_f32() * 0.24 + knock * 2.0) - 0.5)
-                            let tone = ui.clamp01((0.95 - d * d * 0.7 - d * 0.3) * ui.clamp01(0.35 + edge * 0.3) + knock * 0.06)
-                            let heat = tone + clot + knock * 0.16
-                            let ink = if heat > 1.08 { p.shine } else if heat > 0.95 { p.rose } else if heat > 0.74 { p.coral } else if heat < 0.4 { p.deep } else { p.accent }
-                            dot(mut c, x + d * wide * SCREEN, top + (j.to_f32() + 0.5) * SCREEN, SCREEN * 0.47 * std.f32.sqrt(tone), ink)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// Puts `body` at `x`, `y` in a stack.
 priv fn at(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body: |mut ui.View<Msg>| -> ()) {
     v.row(key, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } }) { mut v =>
@@ -388,11 +357,11 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
     let foot: f32 = if f.more > 0 { 24.0 } else { 0.0 }
     let tall = h - head - foot
     let step = std.num.min(tall / n.to_f32(), 44.0)
-    // Few vessels stay at the top, under the column heads.
-    let top = head + std.num.min((tall - step * n.to_f32()) * 0.5, 22.0)
-    // A narrow drawing has no room for a waist: the wall stands nearly as tall as the names, so vessels run level.
-    let snug = w - left - right < 420.0
-    let slot = if snug { step * 0.8 } else { std.num.clamp(step * 0.52, 7.0, 15.0) }
+    let big = std.num.clamp(std.num.min((h - 30.0) / (HEART_UP + HEART_DOWN), (w - left - right) * 0.24), 26.0, 86.0)
+    // Few vessels stay at the top, under the column heads, but leave the heart its height.
+    let top = std.num.max(head + std.num.min((tall - step * n.to_f32()) * 0.5, 22.0), std.num.min(big * HEART_UP + 26.0, h - big * HEART_DOWN) - step * n.to_f32() * 0.5)
+    // Where vessels meet the heart: the height of its atria.
+    let slot = std.num.min(big * 0.92 / n.to_f32(), 15.0)
     let mid = top + step * n.to_f32() * 0.5
     let gx = std.f32.floor(left + (w - left - right) * 0.44)
     let end = w - right - 8.0
@@ -408,14 +377,14 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
         if f.ever[k] { fy[k] = mid + (k0.to_f32() + 0.5 - fates.to_f32() * 0.5) * room; k0 += 1 }
         for l in f.lanes { if l.ever[k] { full[k] += 1 } }
     }
-    if !snug {
-        // The fates spread wider than a few vessels do; keep the first one below the heads.
-        let high = mid - (fates.to_f32() - 1.0) * 0.5 * room - 19.0 - head
-        if high < 0.0 { for k in 0..4u64 { fy[k] -= high } }
-    }
-    if snug { fy = f.level(mid, slot, top + step * n.to_f32()) }
-    // The wall's name sits over it, clear of the vessels that come down on both sides.
-    let crown = std.num.max(mid - n.to_f32() * slot * 0.5 - (if snug { 36.0 } else { 54.0 }), 0.0)
+    // The fates spread wider than a few vessels do; keep the first one below the heads.
+    let high = mid - (fates.to_f32() - 1.0) * 0.5 * room - 19.0 - head
+    if high < 0.0 { for k in 0..4u64 { fy[k] -= high } }
+    // The index's name sits over the heart, or under it where vessels come down close to both sides.
+    let close = w - left - right < 420.0
+    let crown = if close { mid + big * HEART_DOWN + 6.0 } else { std.num.max(mid - big * HEART_UP - 24.0, 0.0) }
+    // Vessels end inside the heart, which lies over them.
+    let door = big * 0.3
     v.stack("flow", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         let drops: u64 = 0
         // Only the busiest of a big library beat at full speed.
@@ -441,9 +410,9 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
             for q in s.fresh { if s.replay is .None && s.rode(q, l) { if fate_of(q.act) is .Some(k) { went[k] = true } } }
             let hot = went[0] || went[1]
             let blood: Blood = if now == 0 || dead { .Dry } else if near || chosen || hot { .Lit } else { .Fresh }
-            // A note the index doesn't name, and Claude never found, stops short of the wall.
-            let into = Run { x0: left, y0: y, x1: if l.blocked() { gx - 46.0 } else { gx - GATE * 0.5 }, y1: yg }
-            let thick = std.num.min(thickness(l.uses), if snug { std.num.min(slot * 0.45, 5.0) } else { slot * 0.45 })
+            // A note the index doesn't name, and Claude never found, stops short of the heart.
+            let into = Run { x0: left, y0: y, x1: if l.blocked() { gx - big * HEART_WIDE - 24.0 } else { gx - door }, y1: yg }
+            let thick = std.num.min(thickness(l.uses), std.num.max(slot * 0.6, 2.2))
             vessel(mut v, "a${i}", w, h, into, thick, blood, grown, p)
             if l.blocked() && grown > into.x1 {
                 let since = if alive && s.tick >= BLOOM { (s.tick - BLOOM) % (BEAT * 3) } else { BEAT * 3 }
@@ -457,9 +426,9 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
                 if !l.ever[k] { continue }
                 let gap = std.num.min(7.0, room * 0.7 / full[k].to_f32())
                 let ye = fy[k] + (seat[k].to_f32() + 0.5 - full[k].to_f32() * 0.5) * gap
-                let fine = std.num.min(thickness(l.times[k]) * 0.8, if n > 12 { gap * 0.5 } else { 7.0 })
+                let fine = std.num.min(thickness(l.times[k]) * 0.8, gap * 0.5)
                 seat[k] += 1
-                let out = Run { x0: gx + GATE * 0.5, y0: yg, x1: end, y1: ye }
+                let out = Run { x0: gx + door, y0: yg, x1: end, y1: ye }
                 let wet: Blood = if k >= 2 || l.times[k] == 0 || dead { .Dry } else if near || chosen || went[k] { .Lit } else { .Fresh }
                 if !l.blocked() { vessel(mut v, "o${i}${k}", w, h, out, fine, wet, grown, p) }
                 outs[k] = out
@@ -512,12 +481,12 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
             arrive_at(mut v, "n${i}", 0.0, y - step * 0.5, left - 6.0, step, st) { mut v => source(mut v, l, left - 12.0, size, step >= 34.0, chosen, ink, p) }
         }
         let top_st = s.come(mut v, HEADS)
-        gate(mut v, gx, h, w, mid - n.to_f32() * slot * 0.5 - 9.0, n.to_f32() * slot + 18.0, if alive { if grown > gx { thump(s.tick % BEAT) } else { 0.0 } } else { f.beat }, p)
+        let beat = if alive { if grown > gx { thump(s.tick % BEAT) } else { 0.0 } } else { f.beat }
+        at(mut v, "heart", gx - big * HEART_WIDE, mid - big * HEART_UP, big * HEART_WIDE * 2.0, big * (HEART_UP + HEART_DOWN)) { mut v => organ(mut v, big, beat, p) }
         if !tight { arrive_at(mut v, "h0", 0.0, 6.0, left, 20.0, top_st) { mut v => word(mut v, "t", if f.whole { "projects" } else { "saved notes" }, 12.0, TEXT, p.faint) } }
-        let label = if tight { "index ${f.loads}×" } else { "MEMORY.md, loaded ${f.loads}×" }
+        let label = if close { "index ${f.loads}×" } else { "MEMORY.md, loaded ${f.loads}×" }
         let lw = cells(label).to_f32() * 12.0 * EM
-        // A tall wall has a vessel at its top left, so there the name starts at the wall.
-        arrive_at(mut v, "h1", if snug && !tight { gx - 9.0 } else { gx - lw * 0.5 }, crown, lw + 2.0, 20.0, top_st) { mut v => word(mut v, "t", label, 12.0, TEXT, p.red) }
+        arrive_at(mut v, "h1", gx - lw * 0.5, crown, lw + 2.0, 20.0, top_st) { mut v => word(mut v, "t", label, 12.0, TEXT, p.red) }
         if !tight { arrive_at(mut v, "h2", end + 8.0, 6.0, right, 20.0, top_st) { mut v => word(mut v, "t", "what became of it", 12.0, TEXT, p.faint) } }
         for k in 0..4u64 {
             if !f.ever[k] { continue }
@@ -525,38 +494,12 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
             let st = s.come(mut v, ROWS + 14 + k * 3)
             arrive_at(mut v, "f${k}", end + 8.0, fy[k] - 19.0, right, 38.0, st) { mut v => ending(mut v, FATES[k], f.shown[k], f.times[k], size, tight, glow[k], p) }
             // A note can end in both, so the two counts pass the number of notes.
-            if k == 1 && f.both > 0 && !snug { arrive_at(mut v, "both", end + 8.0, fy[k] + 20.0, right, 18.0, st) { mut v => word(mut v, "t", "${f.both} also opened", 12.0, TEXT, p.faint) } }
+            if k == 1 && f.both > 0 && room > 58.0 { arrive_at(mut v, "both", end + 8.0, fy[k] + 20.0, right, 18.0, st) { mut v => word(mut v, "t", "${f.both} also opened", 12.0, TEXT, p.faint) } }
         }
         if f.more > 0 {
             arrive_at(mut v, "more", 0.0, h - 18.0, w, 18.0, top_st) { mut v => word(mut v, "t", "and ${marrow.count(f.more, if f.whole { "quieter project" } else { "quieter note" }, "")} not drawn", 12.0, TEXT, p.faint) }
         }
     }
-}
-
-/// Heights for the fates, each level with the vessels that mostly end there, kept apart and above `floor`.
-fn Flow.level(f: Flow, mid: f32, slot: f32, floor: f32) -> [f32; 4] {
-    let out: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
-    let n = f.lanes.len().to_f32()
-    let last: f32 = 0.0 - FATE
-    for k in 0..4u64 {
-        if !f.ever[k] { continue }
-        let (sum, own): (f32, f32) = (0.0, 0.0)
-        for i in 0..f.lanes.len() {
-            let l: view Lane = f.lanes[i]
-            let first: u64 = if l.ever[3] { 3 } else if l.ever[0] { 0 } else if l.ever[1] { 1 } else { 2 }
-            if first == k { sum += mid + (i.to_f32() + 0.5 - n * 0.5) * slot; own += 1.0 }
-        }
-        out[k] = std.num.max(if own > 0.0 { sum / own } else { mid }, last + FATE)
-        last = out[k]
-    }
-    let next = floor + FATE * 0.5
-    for back in 0..4u64 {
-        let k = 3 - back
-        if !f.ever[k] { continue }
-        out[k] = std.num.min(out[k], next - FATE)
-        next = out[k]
-    }
-    out
 }
 
 /// The name a vessel starts from.
@@ -588,8 +531,6 @@ priv fn ending(mut v: ui.View<Msg>, fate: Fate, shown: u64, times: u64, size: f3
     }
 }
 
-/// Room for a fate's two lines.
-const FATE: f32 = 52.0
 const DAYS: u64 = 32
 const BARS: f32 = 42.0
 
@@ -631,7 +572,7 @@ fn timeline(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
             hit(mut v, if on { "Stop the replay" } else { "Replay the last 32 days" }, st, false, .Replay)
             v.row("f", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 7.0 }) { mut v =>
                 v.decorative()
-                icon(mut v, "i", if on { .Stop } else { .Play }, 13.0, .Wet, p)
+                if side > 100.0 { icon(mut v, "i", if on { .Stop } else { .Play }, 13.0, .Wet, p) }
                 word(mut v, "t", if on { "stop" } else { "replay" }, 12.5, TEXT, if on || near { p.red } else { p.text })
             }
         }
