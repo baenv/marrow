@@ -148,32 +148,45 @@ const HEART_WIDE: f32 = 0.7
 const FIBRE: f32 = 2.0
 const FIBRES: u64 = 3
 
-/// The heart, `size` big. `beat` is 1 at a knock and falls to 0.
-fn organ(mut v: ui.View<Msg>, size: f32, beat: f32, p: Look) {
-    let flush = (beat * 14.0).to_u64()
-    let knock = flush.to_f32() / 14.0
+/// The heart's size where the window has the room, and the steps its light takes from rest to a knock.
+const FULL: f32 = 100.0
+const FLUSH: u64 = 14
+
+/// The light on row `row` of a heart `size` big, dot by dot, or -9 beside it.
+priv fn lit(row: u64, size: f32, flush: u64) -> Vec<f32> {
+    let shift = if row % 2 == 0 { 0.25 } else { 0.75 }
+    let across = slice((row.to_f32() + 0.5) * FIBRE / size - HEART_UP)
+    [if across.light((i.to_f32() + shift) * FIBRE / size - HEART_WIDE, flush.to_f32() / FLUSH.to_f32()) is .Some(t) { t + 0.1 * (mist(i.to_f32() * 0.28 + 20.0, row.to_f32() * 0.28 + 20.0) - 0.5) } else { -9.0 } for i in 0..(size * HEART_WIDE * 2.0 / FIBRE).to_u64()]
+}
+
+/// The light of a whole heart at `FULL`. Every beat goes through the same few, so the page works each out once.
+fn glow(flush: u64) -> Vec<Vec<f32>> { [lit(row, FULL, flush) for row in 0..(FULL * (HEART_UP + HEART_DOWN) / FIBRE).to_u64()] }
+
+/// The heart, `size` big. `beat` is 1 at a knock and falls to 0. `glows` are those worked out so far.
+fn organ(mut v: ui.View<Msg>, size: f32, beat: f32, glows: Vec<Vec<Vec<f32>>>, p: Look) {
+    let flush = (beat * FLUSH.to_f32()).to_u64()
     let (w, h) = (size * HEART_WIDE * 2.0, size * (HEART_UP + HEART_DOWN))
     let rows = (h / FIBRE).to_u64()
     v.decorative()
     v.col_rev("heart", 1 | (flush << 1) | ((size * 4.0).to_u64() << 8), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         for b in 0..(rows + FIBRES - 1) / FIBRES {
             v.col_ix(b, ui.Box { w: .Fixed(w), h: .Fixed(FIBRE * FIBRES.to_f32()) }) { mut v =>
-                v.canvas_static("c", ui.Size { w, h: FIBRE * FIBRES.to_f32() }) { mut c => for r in 0..FIBRES { fibre(mut c, b * FIBRES + r, (r.to_f32() + 0.5) * FIBRE, size, knock, p) } }
+                v.canvas_static("c", ui.Size { w, h: FIBRE * FIBRES.to_f32() }) { mut c => for r in 0..FIBRES { 
+                    let (row, y) = (b * FIBRES + r, (r.to_f32() + 0.5) * FIBRE)
+                    if size == FULL && flush < glows.len() && row < glows[flush].len() { fibre(mut c, row, y, glows[flush][row], p) } else { fibre(mut c, row, y, lit(row, size, flush), p) }
+                } }
             }
         }
     }
 }
 
-/// Row `row` of its dots, on a dark ground that hides what runs behind.
-priv fn fibre(mut c: ui.canvas.Ctx, row: u64, y: f32, size: f32, knock: f32, p: Look) {
-    let cols = (size * HEART_WIDE * 2.0 / FIBRE).to_u64()
+/// Row `row` of its dots, lit by `tones`, on a dark ground that hides what runs behind.
+priv fn fibre(mut c: ui.canvas.Ctx, row: u64, y: f32, tones: Vec<f32>, p: Look) {
+    let cols = tones.len()
     let shift = if row % 2 == 0 { 0.25 } else { 0.75 }
-    let fy = (row.to_f32() + 0.5) * FIBRE / size - HEART_UP
-    let across = slice(fy)
-    let tones: Vec<Option<f32>> = [across.light((i.to_f32() + shift) * FIBRE / size - HEART_WIDE, knock) for i in 0..cols]
     let from: Option<u64> = .None
     for i in 0..cols + 1 {
-        let solid = i < cols && tones[i] is .Some(_)
+        let solid = i < cols && tones[i] > -5.0
         if solid && from is .None { from = .Some(i) }
         if !solid { if from is .Some(a) {
             slab(mut c, (a.to_f32() + shift - 0.5) * FIBRE, (i.to_f32() + shift - 0.5) * FIBRE, y - FIBRE * 0.5, y + FIBRE * 0.5, p.stain)
@@ -182,7 +195,8 @@ priv fn fibre(mut c: ui.canvas.Ctx, row: u64, y: f32, size: f32, knock: f32, p: 
     }
     let dots = Row { y, pitch: FIBRE }
     for i in 0..cols {
-        let tone = (tones[i] ?? continue) + 0.1 * (mist(i.to_f32() * 0.28 + 20.0, row.to_f32() * 0.28 + 20.0) - 0.5)
+        let tone = tones[i]
+        if tone < -5.0 { continue }
         let ink = if tone > 1.02 { p.shine } else if tone > 0.9 { p.rose } else if tone > 0.68 { p.coral } else if tone < 0.4 { p.deep } else { p.accent }
         dots.dot(mut c, (i.to_f32() + shift) * FIBRE, FIBRE * 0.48 * std.f32.sqrt(std.num.clamp(tone + 0.15, 0.12, 1.0)), ink)
     }

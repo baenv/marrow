@@ -54,6 +54,8 @@ pub struct State {
     pub reading: Reading = Reading {}
     /// Frames since the flow was opened. It drives the pulse.
     pub tick: u64 = 0
+    /// The light of its heart at each step of a beat, worked out one a frame once the page opens.
+    glows: Vec<Vec<Vec<f32>>> = []
     /// The app follows the logs. `fresh` is what it just heard, `news` the last of it.
     pub live: bool = false
     pub fresh: Vec<Fresh> = []
@@ -718,7 +720,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.opened < REST { s.opened += 1 }
             s.greet()
             if s.replay is .Some(f) { s.replay = if f >= REPLAY + TRAVEL { .None } else { .Some(f + 1) } }
-            if s.page is .Flow { s.tick += 1 }
+            if s.page is .Flow { s.tick += 1; if s.glows.len() <= FLUSH { s.glows.push(glow(s.glows.len())) } }
             for i in 0..s.fresh.len() { s.fresh[i].age += 1 }
             s.fresh.retain { f => f.age < LINGER }
             let pumping = false

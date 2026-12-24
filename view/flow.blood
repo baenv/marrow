@@ -359,7 +359,7 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
     let foot: f32 = if f.more > 0 { 24.0 } else { 0.0 }
     let tall = h - head - foot
     let step = std.num.min(tall / n.to_f32(), 44.0)
-    let big = std.num.clamp(std.num.min((h - 30.0) / (HEART_UP + HEART_DOWN), (w - left - right) * 0.24), 26.0, 100.0)
+    let big = std.num.clamp(std.num.min((h - 30.0) / (HEART_UP + HEART_DOWN), (w - left - right) * 0.24), 26.0, FULL)
     // Few vessels stay at the top, under the column heads, but leave the heart its height.
     let top = std.num.max(head + std.num.min((tall - step * n.to_f32()) * 0.5, 22.0), std.num.min(big * HEART_UP + 26.0, h - big * HEART_DOWN) - step * n.to_f32() * 0.5)
     // Where vessels meet the heart: the height of its atria.
@@ -484,7 +484,7 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
         }
         let top_st = s.come(mut v, HEADS)
         let beat = if alive { if grown > gx { thump(s.tick % BEAT) } else { 0.0 } } else { f.beat }
-        at(mut v, "heart", gx - big * HEART_WIDE, mid - big * HEART_UP, big * HEART_WIDE * 2.0, big * (HEART_UP + HEART_DOWN)) { mut v => organ(mut v, big, beat, p) }
+        at(mut v, "heart", gx - big * HEART_WIDE, mid - big * HEART_UP, big * HEART_WIDE * 2.0, big * (HEART_UP + HEART_DOWN)) { mut v => organ(mut v, big, beat, s.glows, p) }
         if !tight { arrive_at(mut v, "h0", 0.0, 6.0, left, 20.0, top_st) { mut v => word(mut v, "t", if f.whole { "projects" } else { "saved notes" }, 12.0, TEXT, p.faint) } }
         let label = if close { "index ${f.loads}×" } else { "MEMORY.md, loaded ${f.loads}×" }
         let lw = cells(label).to_f32() * 12.0 * EM
@@ -616,11 +616,13 @@ priv fn bar(mut c: ui.canvas.Ctx, day: u64, w: f32, tall: f32, past: bool, p: Lo
     let cols = std.num.max((w * 0.72 / SCREEN).to_u64(), 1)
     let rows = (tall / SCREEN).to_u64()
     for j in 0..rows {
+        let dots = Row { y: BARS - 3.0 - j.to_f32() * SCREEN, pitch: SCREEN }
         for i in 0..std.num.min(cols, 16) {
-            if !past { if (i + j) % 3 == 0 { dot(mut c, (i.to_f32() + 0.5) * SCREEN, BARS - 3.0 - j.to_f32() * SCREEN, 0.7, p.faint) }; continue }
+            if !past { if (i + j) % 3 == 0 { dots.dot(mut c, (i.to_f32() + 0.5) * SCREEN, 0.7, p.faint) }; continue }
             let tone = 0.42 + 0.75 * mist((day * 7 + i).to_f32() * 0.4, j.to_f32() * 0.3 + 2.0)
-            dot(mut c, (i.to_f32() + (if j % 2 == 0 { 0.5 } else { 0.8 })) * SCREEN, BARS - 3.0 - j.to_f32() * SCREEN, SCREEN * 0.49 * std.f32.sqrt(ui.clamp01(tone)), if tone > 0.98 { p.coral } else { p.accent })
+            dots.dot(mut c, (i.to_f32() + (if j % 2 == 0 { 0.5 } else { 0.8 })) * SCREEN, SCREEN * 0.49 * std.f32.sqrt(ui.clamp01(tone)), if tone > 0.98 { p.coral } else { p.accent })
         }
+        dots.end(mut c)
     }
     c.line(ui.canvas.Pt.new(0.0, BARS - 0.5), ui.canvas.Pt.new(w, BARS - 0.5), ui.canvas.StrokeStyle { width: 1.0, ink: if past { p.faint } else { p.line } })
 }

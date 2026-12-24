@@ -1,14 +1,18 @@
-/// What a frame costs: `blood bench view/speed.blood`.
+/// What a beat of 66 frames costs:`blood bench view/speed.blood`.
 namespace marrow.view
 
 priv fn frames(mut b: std.perf.Bencher, page: Page) -> u64 {
     let s = State { lib: sample(1_798_100_000), page, seen: SEATED, age: REST, tick: BLOOM * 4 }
     let w = ui.Scene.open<Msg>(4096, 1240.0, 800.0)
     let sh = ui.FakeShell {}
+    // Frames differ through a beat, so a turn is a whole one.
+    for _ in 0..BEAT { let _ = on(mut s, .Frame, ui.Cmds.new<Msg>()) }
     while b.step() {
-        let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
-        w.invalidate()
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        for _ in 0..BEAT {
+            let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
+            w.invalidate()
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        }
     }
     s.tick
 }
