@@ -4,7 +4,8 @@ namespace marrow.view
 priv fn frames(mut b: std.perf.Bencher, page: Page) -> u64 {
     let s = State { lib: sample(1_798_100_000), page, seen: SEATED, age: REST, tick: BLOOM * 4 }
     let w = ui.Scene.open<Msg>(4096, 1240.0, 800.0)
-    let sh = ui.FakeShell {}
+    // Unlike `ui.FakeShell`, it also makes what the GPU is sent.
+    let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     // Frames differ through a beat, so a turn is a whole one.
     for _ in 0..BEAT { let _ = on(mut s, .Frame, ui.Cmds.new<Msg>()) }
     while b.step() {
