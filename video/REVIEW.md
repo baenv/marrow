@@ -1,6 +1,6 @@
 # Review
 
-**Measured, in the finished MP4.** 44.0 s, 2640 frames. The picture changes on the frame of its cue at every cut, and the sound rises within 2 ms of it (12 ms at two of the six words). -14.1 LUFS, true peak -1.9 dBFS. `hyperframes check` passes with no error; its warnings are about lines that stay up for less time than it takes to read them slowly.
+**Measured, in the finished MP4.** 44.0 s, 2640 frames. The picture changes on the frame of its cue at every cut, and the sound rises within 2 ms of it (12 ms at two of the six words). -14.1 LUFS, true peak -1.6 dBFS. `hyperframes check` passes with no error; its warnings are about lines that stay up for less time than it takes to read them slowly.
 
 **Looked at.** Two stills of every second, five frames around the cuts, and every scene large. The first cut was 38 s; three bars went in where there was too little time to read: the wrong answer, the table of answers, and the fix that is held back.
 

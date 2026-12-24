@@ -17,7 +17,7 @@ MOTION: a word is there on the frame of its hit, large, and settles within 0.2 s
 | 22 | test | three questions, the old note and the new; at 28.0 3 OF 3 |
 | 30 | held | the real app: a fix that loses a right answer; HELD BACK; UNDO PUTS IT BACK |
 | 36 | words | ASK SHOW CHECK FIX TEST UNDO, all of it from ONE BOX |
-| 38 | end | the drop lands in the mark; what it does, the address, what is made up |
+| 38 | end | the drop lands in the mark; what it does, the address, what is made up; at 41 the stamp: written in Blood |
 
 SOUND: all of it is made by `score.py`: no samples, no library, no sounds of Claude Code. Struck bone is the melody, drops and a heart keep time, a crack is the snare, torn paper leads into the cuts, a stamp lands the red labels, and in the split screen your keys are the hats. -14 LUFS, true peak under -1 dBFS.
 BANNED: a voice, glow, blur, gradients, stock music, a title over a dimmed screenshot, real notes or real folder names, any claim the README does not make.

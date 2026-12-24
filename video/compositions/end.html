@@ -14,12 +14,15 @@
         #root .code { position: absolute; font-family: Kinky; white-space: pre; }
         #root .bold { position: absolute; font-family: Heavy; white-space: pre; }
         #root .plate { position: absolute; background: #dc1f3a; color: #0a0a0a; }
-        #end-drop { position: absolute; left: 118px; top: 210px; font: 430px/1 Mark; color: #dc1f3a; transform-origin: 150px 260px; }
-        #end-name { position: absolute; left: 410px; top: 210px; font: 430px/1 Mark; color: #dc1f3a; }
-        #end-line { left: 124px; top: 700px; font-size: 58px; line-height: 1; }
+        #end-drop { position: absolute; left: 118px; top: 118px; font: 430px/1 Mark; color: #dc1f3a; transform-origin: 150px 260px; }
+        #end-name { position: absolute; left: 410px; top: 118px; font: 430px/1 Mark; color: #dc1f3a; }
+        #end-line { left: 124px; top: 604px; font-size: 58px; line-height: 1; }
         #end-line span { display: inline-block; position: relative; margin: 0 6px; padding: 8px 20px 10px; background: #dc1f3a; color: #0a0a0a; font-family: Heavy; }
-        #end-url { left: 124px; top: 812px; font-size: 52px; line-height: 1; color: #ef3b53; }
-        #end-fine { left: 124px; top: 922px; font-size: 32px; line-height: 46px; color: #8a8a8a; }
+        #end-url { left: 124px; top: 738px; font-size: 52px; line-height: 1; color: #ef3b53; }
+        #end-fine { left: 124px; top: 858px; font-size: 32px; line-height: 48px; color: #8a8a8a; }
+        #end-stamp { position: absolute; left: 1342px; top: 718px; width: 462px; height: 294px; transform: rotate(-4deg); }
+        #end-hit { opacity: 0; } #end-plate { left: 0; top: 0; width: 462px; height: 294px; }
+        #end-in { left: 32px; top: 22px; font-size: 98px; } #end-lang { left: 30px; top: 113px; font-size: 173px; }
         #end-blood { position: absolute; left: 0; top: 0; }
         #end-line, #end-url, #end-fine { opacity: 0; }
       </style>
@@ -29,8 +32,10 @@
         <div id="end-name">MARROW</div>
         <div id="end-line" class="code">Claude checks, corrects and <span id="end-tests">TESTS</span> its own notes</div>
         <div id="end-url" class="bold">marrow.nineheavens.online</div>
-        <div id="end-fine" class="code">for Mac, with the Claude Code you already have.
+        <div id="end-fine" class="code">a Mac app in the Blood language, blood-lang.org.
+it runs the Claude Code you already have.
 the notes and answers in this film are made up, and sped up.</div>
+        <div id="end-stamp"><div id="end-hit"><div id="end-plate" class="plate"><div id="end-in" class="big">WRITTEN IN</div><div id="end-lang" class="big">BLOOD</div></div></div></div>
       </div>
       <script>
         (() => {
@@ -44,11 +49,13 @@ the notes and answers in this film are made up, and sped up.</div>
           tl.fromTo("#end-name", { clipPath: "inset(0% 100% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.26, ease: "power4.out" }, land + 0.04)
           tl.set("#end-line", { opacity: 1 }, 1); tl.fromTo("#end-line", { clipPath: "inset(-20% 100% -20% 0%)" }, { clipPath: "inset(-20% 0% -20% 0%)", duration: 0.5, ease: "power2.out" }, 1)
           tl.set("#end-url, #end-fine", { opacity: 1 }, CUE.url - 38)
+          Ink.tear(el("end-plate"), 462, 294, 77, 11)
+          tl.set("#end-hit", { opacity: 1 }, CUE.blood - 38); Ink.slam(tl, "#end-hit", CUE.blood - 38, 1.45)
           const r = Ink.dice(12), bits = Array.from({ length: 70 }, () => ({ a: -Math.PI * r(), v: 420 + 1500 * r() * r(), s: 5 + 26 * r() ** 3, d: r() }))
           Ink.paint(tl, el("end-blood"), 6, (ctx, t) => {
             const u = t - land; if (u < 0 || u > 1.6) return
             for (const b of bits) {
-              const w = b.v * (1 - Math.exp(-u * 2.6)) / 2.6, x = 268 + Math.cos(b.a) * w * 1.5, y = 560 + Math.sin(b.a) * w * 0.9 + 900 * u * u
+              const w = b.v * (1 - Math.exp(-u * 2.6)) / 2.6, x = 268 + Math.cos(b.a) * w * 1.5, y = 468 + Math.sin(b.a) * w * 0.9 + 900 * u * u
               if (y > 1100) continue
               Ink.dots(ctx, [x - b.s, y - b.s, b.s * 2, b.s * 2], 6, (px, py) => Math.hypot(px - x, py - y) < b.s ? [1, Ink.RED] : null)
             }

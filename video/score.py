@@ -248,6 +248,7 @@ drone(39.0, 43.2, -15.5, 700, (E2, E2 + 7, E3 + 3))
 for k, n in enumerate([12, 19, 15, 24, 19, 27, 24, 31]): bone(E3 + n, 39.5 + k * .25, -13 - k * .3, (-1) ** k * .45, -3)
 for at in (40.0, 41.0, 42.0): lay(HEART, at, -7 - (at - 40) * 2.5, 0, "fx", -12)
 press(C["url"], -9); lay(drip(note(E5), .4), 42.5, -13, 0, "fx", 0)
+press(C["blood"], -2.5); lay(splat(.7), C["blood"], -8, .3, "fx", -8); hit(C["blood"], (E2, E2 + 7, E3 + 3), -9, 1.8, 1800)
 
 # ---- the mix
 
