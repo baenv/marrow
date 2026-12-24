@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/marrow.gif" width="960" alt="marrow: what Claude Code remembers, and whether it uses it. Saved notes run like blood vessels through MEMORY.md to what became of them.">
+<img src="docs/marrow.gif" width="960" alt="marrow: what Claude Code remembers, and whether it uses it. Saved notes run like blood vessels through a beating heart, MEMORY.md, to what became of them.">
 
 [try it in your browser](https://marrow.nineheavens.online) · [the film](docs/intro.mp4) · [install](#install) · [use it](#use-it) · [ask Claude](#ask-claude) · [what it can't tell](#what-it-cant-tell)
 
@@ -31,7 +31,7 @@ no notes yet? `out/marrow --sample` opens made-up ones.
 <img src="docs/notes.png" width="960" alt="The Notes page with made-up notes. One note is open, with its verdict and a resolve button. The ask box is at the bottom.">
 
 **notes.** each step is four days. red: Claude used it. grey: it didn't. start with "needs care".<br>
-**flow.** the busier the note, the faster it beats. a red × is missing from `MEMORY.md`.<br>
+**flow.** `MEMORY.md` is the heart. notes run into it, and out to what became of them. the busier the note, the faster it beats. a red × is missing from `MEMORY.md`.<br>
 **search.** Cmd+F. `dshbrd` finds "dashboards".
 
 ## ask Claude
@@ -79,10 +79,12 @@ what you ask about one project, or with a note open, can change the notes of tha
 17 GB of logs, one Mac.
 
 **10 s** to start the first time, with 1.1 GB of memory. then **200 MB**.<br>
-**5% to 8%** of a core at rest. **20% to 30%** on flow, which never stops moving.
+**5% to 8%** of a core at rest. **20% to 30%** on flow, which never stops moving. about **5%** when other windows cover it.
 
 ## code
 
 [`core/`](core/) reads and judges. [`view/`](view/) draws. [`app/`](app/) is the Mac app. [`web/`](web/) and [`page/`](page/) are the intro page, with made-up notes: `sh page/build.sh`. `blood test` runs the tests.
+
+**hemoji.** the look, as a set of its own: [193 icons in blood](https://hemoji.nineheavens.online), as svg, png and gif. `page/hemoji/` draws them.
 
 [MIT](LICENSE). look and halftone after [Blood](https://github.com/anomalyco/blood) ([MIT](page/ui/LICENSE)). type: [OpenMono](page/fonts/OpenMono-OFL.txt) and [Anton](page/fonts/anton-OFL.txt) (OFL). the film's music and sounds are [made by a script](video/score.py). not made by Anthropic.
