@@ -161,7 +161,7 @@ test "changes go from the copies to the notes, and back" {
         shop()?
         let dir = "$ROOT/$SHOP/memory"
         put("$dir/twin.md", "twin")?
-        put("$dir/busy.md", "one")?
+        put("$dir/MEMORY.md", "- [pnpm](pnpm.md)\n- [twin](twin.md)\n")?
         let work = "/h/.marrow/work/1"
         let keep = "/h/.marrow/undo/1"
         lay_out(at(), work, [SHOP])?
@@ -169,17 +169,40 @@ test "changes go from the copies to the notes, and back" {
         put("$work/new/$SHOP/memory/twin.md", "")?
         put("$work/new/$SHOP/memory/MEMORY.md", "")?
         put("$work/new/$SHOP/memory/more.md", "new")?
-        put("$work/new/$SHOP/memory/busy.md", "two")?
         put("$work/new/$SHOP/elsewhere.md", "not a note")?
-        // Someone else wrote this one meanwhile.
-        put("$dir/busy.md", "three")?
+        // Claude emptied an index that still lists a note.
+        mend(work, [SHOP])?
+        assert read_text("$work/new/$SHOP/memory/MEMORY.md") == "- [pnpm](pnpm.md)\n" && changes_in(work, [SHOP]).len() == 4
+        // Someone else writes one meanwhile: then the others wait too, as they were tested together.
+        put("$dir/twin.md", "three")?
+        let late = bring_back(at(), work, keep, [SHOP])
+        assert late.changed.len() == 0 && late.left == ["$SHOP/memory/twin.md"] && late.words() == "Not written, because twin.md changed while Claude worked."
+        assert read_text("$dir/pnpm.md").contains("Always") && read_text("$dir/twin.md") == "three" && !std.sys.Fs.exists(keep)?
+        put("$dir/twin.md", "twin")?
         let back = bring_back(at(), work, keep, [SHOP])
-        assert back.changed.len() == 3 && back.left == ["$SHOP/memory/busy.md"] && back.words().ends_with("worked: busy.md.")
-        assert read_text("$dir/pnpm.md") == "better" && read_text("$dir/more.md") == "new" && read_text("$dir/busy.md") == "three"
-        assert !std.sys.Fs.exists("$dir/twin.md")? && read_text("$dir/MEMORY.md").contains("pnpm") && !std.sys.Fs.exists("$ROOT/$SHOP/elsewhere.md")?
+        assert back.changed.len() == 4 && back.words() == ""
+        assert read_text("$dir/pnpm.md") == "better" && read_text("$dir/more.md") == "new"
+        assert !std.sys.Fs.exists("$dir/twin.md")? && read_text("$dir/MEMORY.md") == "- [pnpm](pnpm.md)\n" && !std.sys.Fs.exists("$ROOT/$SHOP/elsewhere.md")?
         put("$dir/pnpm.md", "mine")?
         assert take_back(at(), keep)? == 1
         assert read_text("$dir/pnpm.md") == "mine" && read_text("$dir/twin.md") == "twin" && !std.sys.Fs.exists("$dir/more.md")?
+    }
+}
+
+test "a change that can't be written takes back the others of its project" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        put("$ROOT/$SHOP/memory/a.md", "one")?
+        put("$ROOT/$SHOP/memory/z.md", "last")?
+        put("$ROOT/-h-two/memory/b.md", "one")?
+        // A file where the new note wants a folder.
+        put("$ROOT/$SHOP/memory/deep", "in the way")?
+        lay_out(at(), "/w", [SHOP, "-h-two"])?
+        for id in ["$SHOP/memory/a.md", "$SHOP/memory/deep/more.md", "-h-two/memory/b.md"] { put("/w/new/$id", "two")? }
+        put("/w/new/$SHOP/memory/z.md", "")?
+        let back = bring_back(at(), "/w", "/k", [SHOP, "-h-two"])
+        assert back.changed == ["-h-two/memory/b.md"] && back.failed == ["$SHOP/memory/deep/more.md"] && back.words() == "Not written, because marrow couldn't write more.md."
+        assert read_text("$ROOT/$SHOP/memory/a.md") == "one" && read_text("$ROOT/$SHOP/memory/z.md") == "last" && read_text("$ROOT/-h-two/memory/b.md") == "two"
+        assert take_back(at(), "/k")? == 0 && read_text("$ROOT/-h-two/memory/b.md") == "one" && read_text("$ROOT/$SHOP/memory/a.md") == "one"
     }
 }
 
@@ -235,6 +258,7 @@ test "when every note goes the index is emptied, and the test still has a room" 
         let ids = notes_below(ROOT, SHOP, "")
         lay_out(at(), "/w", [SHOP])?
         for id in ids { put("/w/new/$id", "")? }
+        mend("/w", [SHOP])?
         seat("/w/new", "/w/b", SHOP)?
         assert std.sys.Fs.exists("/w/b/$SHOP/memory")? && notes_below("/w/b", SHOP, "").len() == 0
         assert bring_back(at(), "/w", "/k", [SHOP]).changed.len() == ids.len()
@@ -251,6 +275,9 @@ test "two folders that are spelled the same: a log says which, or nothing does" 
         assert lib.projects[0].path == "" && !lib.projects[0].gone
         put("$ROOT/-h-work-shop-api/s1.jsonl", std.text.replace(said("user", words("hi"), 1), "/h/work/shop", "/h/work/shop-api"))?
         assert scan(at()).projects[0].path == "/h/work/shop-api"
+        // The one the log names is gone. The other is not it.
+        std.sys.Fs.remove_tree("/h/work/shop-api")?
+        assert scan(at()).projects[0].path == ""
     }
 }
 

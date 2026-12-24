@@ -214,9 +214,11 @@ pub fn State.hear(mut s: State, id: u64, said: marrow.Said, move cmds: ui.Cmds<M
                 s.jobs[j].answer.push(words)
             }
             for c in found {
+                let near = s.jobs[j].folder.len() == 0 || c.1.starts_with("${s.jobs[j].folder}/")
+                if c.0 == "resolve" && !near { continue }
                 if c.0 == "ok" {
                     // Only a note it was asked about.
-                    let mine = if s.jobs[j].note is .Some(n) { c.1 == n } else { s.jobs[j].folder.len() == 0 || c.1.starts_with("${s.jobs[j].folder}/") }
+                    let mine = if s.jobs[j].note is .Some(n) { c.1 == n } else { near }
                     if mine && s.lib.notes.any({ n => n.id == c.1 }) { s.out.checked.push(c.1.clone()) }
                     continue
                 }
@@ -236,6 +238,7 @@ pub fn State.hear(mut s: State, id: u64, said: marrow.Said, move cmds: ui.Cmds<M
         }
         .Changed(ids) => {
             s.jobs[j].changed = ids.clone()
+            s.jobs[j].lost = false
             if s.jobs[j].stage is .Held && ids.len() > 0 { s.jobs[j].stage = .Done }
             // The stop came when the notes were already written.
             if s.jobs[j].stage is .Stopped { s.jobs[j].answer = "Stopped too late: the notes were already changed." }
@@ -279,7 +282,7 @@ priv fn press(mut v: ui.View<Msg>, key: str, words: str, name: str, move msg: Ms
 }
 
 fn stage_word(j: Job) -> str {
-    match j.stage { .Waiting => "waiting", .Working => j.step.clone(), .Done => if j.trial is .Some(t) { if t.broken || t.tests.len() == 0 { "done, not tested" } else if j.sent { "written anyway" } else { "done and tested" } } else { "done" }, .Held => "not written", .Failed => if j.lost { "not written" } else { "didn't work" }, .Stopped => "stopped" }
+    match j.stage { .Waiting => "waiting", .Working => j.step.clone(), .Done => if j.lost { "partly written" } else if j.sent { "written anyway" } else if j.trial is .Some(t) { if t.broken || t.tests.len() == 0 { "done, not tested" } else { "done and tested" } } else { "done" }, .Held => "not written", .Failed => if j.lost { "not written" } else { "didn't work" }, .Stopped => "stopped" }
 }
 
 /// A note's file and its project, for a line that may name notes of several projects.

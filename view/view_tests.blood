@@ -498,7 +498,10 @@ test "the blood runs while Claude works, and the test shows what the fix did" {
     let _ = on(mut s, .Write(second), ui.Cmds.new<Msg>())
     assert s.out.writes == [second, second]
     told(mut s, second, .Changed(["p/memory/a.md"]))
-    assert s.jobs[1].stage is .Done && s.jobs[1].changed.len() == 1
+    assert s.jobs[1].stage is .Done && s.jobs[1].changed.len() == 1 && stage_word(s.jobs[1]) == "written anyway"
+    // Of two projects one may have to wait.
+    told(mut s, second, .Unwritten("It changed."))
+    assert stage_word(s.jobs[1]) == "partly written"
 }
 
 test "Claude's questions are buttons, and the answers go back to it" {
@@ -558,5 +561,12 @@ test "a fix that wasn't written doesn't say it was" {
     // The answer to a question goes on in the same project.
     let _ = on(mut s, .Project(0), ui.Cmds.new<Msg>())
     let _ = on(mut s, .Pick(id, 0, 0), ui.Cmds.new<Msg>())
-    assert s.out.orders[1].folders == [home]
+    assert s.out.orders[1].folders == [home.clone()]
+    // It may only have Claude settle notes of that project.
+    let far = s.lib.notes.find_index({ n => !n.id.starts_with("$home/") && !(n.advice is .Gone) }) ?? 99
+    let near = s.lib.notes.find_index({ n => n.id.starts_with("$home/") && !(n.advice is .Gone) }) ?? 99
+    let next = s.jobs[1].id
+    told(mut s, next, .Start)
+    told(mut s, next, .Text("[[resolve ${s.lib.notes[far].id}]]\n[[resolve ${s.lib.notes[near].id}]]"))
+    assert s.jobs.len() == 3 && s.busy(s.lib.notes[near].id) && !s.busy(s.lib.notes[far].id)
 }

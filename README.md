@@ -60,7 +60,7 @@ Claude Code deletes its logs after 30 days. open marrow once a month to keep the
 
 it runs the Claude Code on your Mac, with your account, so it counts toward your usage. your question, the list of notes and what Claude reads in your projects go to Anthropic, as in any session. the test of a fix also sends the notes and up to 20 of your earlier messages in that project, and runs Claude 4 to 7 more times for each project. if the test itself fails, the fix is written and marked "not tested". until you ask, marrow uses no network.
 
-Claude can read the projects and change copies of the notes. it can't run commands or change your code. marrow puts the changes in the real notes, and tells you when it left one alone because it changed meanwhile. both versions are in `~/.marrow/undo`. a fix that waits is in `~/.marrow/held`.
+Claude can read the projects and change copies of the notes. it can't run commands or change your code. marrow then writes a project's changes to the real notes, all of them or none: if one of those notes changed meanwhile, it writes nothing there and tells you. both versions are in `~/.marrow/undo`. a fix that waits is in `~/.marrow/held`.
 
 what you ask about one project, or with a note open, can change the notes of that project only.
 

@@ -104,9 +104,9 @@ priv fn place(mut lib: marrow.Library, p: u64) needs { std.sys.Fs } {
     if folder.len() >= 200 || folder.len() < 2 { return }
     let found: Vec<str> = []
     let unsure = on_disk("", lower(folder[1..folder.len()].clone()), mut found)
-    // `shop/api` and `shop-api` are spelled the same. Only a log tells them apart.
+    // `shop/api` and `shop-api` are spelled the same. Only a log tells them apart, also when just one is left.
     let cwd = lower(lib.projects[p].cwd)
-    let at = if found.len() == 1 { 0 } else { found.find_index({ f => lower(f) == cwd }) ?? found.len() }
+    let at = if found.len() == 1 && cwd.len() == 0 { 0 } else { found.find_index({ f => lower(f) == cwd }) ?? found.len() }
     if at < found.len() {
         lib.projects[p].short = found[at][(std.text.rfind(found[at], "/") ?? 0) + 1..found[at].len()].clone()
         lib.projects[p].path = found[at].clone()
