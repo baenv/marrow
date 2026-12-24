@@ -307,15 +307,15 @@ test "the heart fits its box, and a beat squeezes it" {
     for j in 0..120u64 {
         for i in 0..90u64 {
             let (x, y) = (i.to_f32() * 0.022 - 0.99, j.to_f32() * 0.022 - 1.4)
-            let there = flesh(x, y, 0.0) is .Some(_)
+            let there = slice(y).light(x, 0.0) is .Some(_)
             if there { assert x > 0.0 - HEART_WIDE && x < HEART_WIDE && y > 0.0 - HEART_UP && y < HEART_DOWN }
             // The ventricles, under the atria.
-            if y > 0.45 { if there { rest += 1 }; if flesh(x, y, 1.0) is .Some(_) { tight += 1 } }
+            if y > 0.45 { if there { rest += 1 }; if slice(y).light(x, 1.0) is .Some(_) { tight += 1 } }
         }
     }
     assert rest > 400 && tight < rest
     // Vessels end behind it.
-    assert flesh(-0.3, -0.4, 0.0) is .Some(_) && flesh(0.3, 0.4, 0.0) is .Some(_)
+    assert slice(-0.4).light(-0.3, 0.0) is .Some(_) && slice(0.4).light(0.3, 0.0) is .Some(_)
 }
 
 test "links open the notes they name" {

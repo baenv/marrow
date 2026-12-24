@@ -65,6 +65,7 @@ priv fn print(mut c: ui.canvas.Ctx, d: Drop, from: u64, to: u64, p: Look) {
     for row in from..to {
         let gy = (row.to_f32() - half_row) * d.pitch
         let shift = if row % 2 == 0 { 0.0 } else { d.pitch * 0.5 }
+        let dots = Row { y: d.h * 0.5 + gy, pitch: d.pitch }
         for col in 0..HALF * 2 + 1 {
             let gx = (col.to_f32() - half_row) * d.pitch + shift
             let r = d.dots * d.pitch
@@ -82,12 +83,40 @@ priv fn print(mut c: ui.canvas.Ctx, d: Drop, from: u64, to: u64, p: Look) {
                 else if tone + grain * 0.09 > 0.66 { p.coral }
                 else if tone + grain * 0.09 < 0.24 { p.deep }
                 else { p.accent }
-            dot(mut c, d.w * 0.5 + gx, d.h * 0.5 + gy, d.pitch * 0.47 * std.f32.sqrt(amount), ink)
+            dots.dot(mut c, d.w * 0.5 + gx, d.pitch * 0.47 * std.f32.sqrt(amount), ink)
         }
+        dots.end(mut c)
     }
 }
 
 /// One square of ink. Every effect is made of these: the web preview draws only level strokes.
 fn dot(mut c: ui.canvas.Ctx, x: f32, y: f32, half: f32, ink: ui.Color) {
     c.line(ui.canvas.Pt.new(x - half, y), ui.canvas.Pt.new(x + half, y), ui.canvas.StrokeStyle { width: half * 2.0, ink })
+}
+
+/// A row of dots `pitch` apart. Neighbours alike go down as one dashed line: every stroke costs its share of every
+/// frame, moving or not.
+struct Row { y: f32, pitch: f32, x: f32 = 0.0, half: f32 = 0.0, ink: ui.Color = ui.Color.clear(), n: u64 = 0 }
+
+/// How much bigger or smaller than the first of its line a dot may be: a tenth of a pixel on a sharp screen.
+const ALIKE: f32 = 0.05
+
+fn Row.dot(mut r: Row, mut c: ui.canvas.Ctx, x: f32, half: f32, ink: ui.Color) {
+    let next = r.x + r.n.to_f32() * r.pitch
+    if r.n > 0 && ink == r.ink && apart(half, r.half) < ALIKE && apart(x, next) < 0.01 { r.n += 1; return }
+    r.end(mut c)
+    r.x = x
+    r.half = half
+    r.ink = ink
+    r.n = 1
+}
+
+priv fn apart(a: f32, b: f32) -> f32 { std.num.max(a - b, b - a) }
+
+/// Puts down what is left of the row.
+fn Row.end(mut r: Row, mut c: ui.canvas.Ctx) {
+    if r.n == 0 { return }
+    let to = r.x + (r.n - 1).to_f32() * r.pitch
+    c.line(ui.canvas.Pt.new(r.x - r.half, r.y), ui.canvas.Pt.new(to + r.half, r.y), ui.canvas.StrokeStyle { width: r.half * 2.0, ink: r.ink, dash_period: r.pitch, dash_duty: r.half * 2.0 / r.pitch, caps: if r.n > 1 { ui.CAP_DASH } else { 0 } })
+    r.n = 0
 }

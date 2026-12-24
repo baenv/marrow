@@ -36,6 +36,8 @@ pub struct State {
     /// The page is never still: `beat` counts frames for as long as it moves. `lively` is more than that, and needs every frame.
     pub beat: u64 = 0
     pub lively: bool = false
+    /// Nothing of the window can be seen, so its page hardly moves.
+    pub covered: bool = false
     /// How far the parts of the page have come in, in frames. Those due before `from` were there already.
     /// `back` is a return from a note, which only a narrow window shows as a new page.
     pub seen: u64 = SEATED
@@ -77,6 +79,8 @@ pub const FACES: [(u8, str); 4] = [(16, "OpenMono-Kinky.ttf"), (17, "OpenMono-Bo
 const FRAME: std.time.Duration = std.time.Duration { ns: 16_000_000 }
 /// At rest the page only breathes, and that takes one frame in three.
 const SLOW: u64 = 3
+/// Between two frames nobody sees, and how late the page is when it is seen again.
+const UNSEEN: std.time.Duration = std.time.Duration { ns: 200_000_000 }
 const REST: u64 = 44
 const TABS: [(Tab, str); 5] = [(Tab.All, "all"), (Tab.Used, "used"), (Tab.Unused, "never used"), (Tab.Care, "needs care"), (Tab.Gone, "gone")]
 const SIDE: f32 = 244.0
@@ -721,7 +725,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             for i in 0..s.jobs.len() { if s.jobs[i].pump() { pumping = true } }
             s.lively = s.age < REST || s.seen < SEATED || s.opened < REST || s.welcome is .Some(_) || s.page is .Flow || s.fresh.len() > 0 || pumping
             s.moving = s.lively || !s.still
-            if s.moving { cmds.after(if s.lively || s.falling() { FRAME } else { std.time.Duration { ns: FRAME.ns * SLOW.to_i64() } }, .Frame) }
+            if s.moving { cmds.after(if s.covered && s.welcome is .None { UNSEEN } else if s.lively || s.falling() { FRAME } else { std.time.Duration { ns: FRAME.ns * SLOW.to_i64() } }, .Frame) }
         }
     }
     move cmds

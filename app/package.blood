@@ -6,8 +6,8 @@ Package {
     entry: "marrow.app.main"
     caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
     test_caps: [.Clock, .Env, .Fs, .Stdio]
-    // For `std.os.Libc`, which the watcher waits with. It names no foreign function of marrow's own.
-    ffi: Ffi {}
+    // Also for `std.os.Libc`, which the watcher waits with.
+    ffi: Ffi { symbols: ["marrow_covered"], common: Link { c_sources: ["covered.c"] } }
     deps: [
         Dep { name: "marrow" }
         Dep { name: "marrow.view" }

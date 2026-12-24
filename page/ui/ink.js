@@ -4,6 +4,7 @@ import { STRIDE, CLIP, NO_CLIP } from './abi.js'
 import { decodeHalf } from './render.js'
 
 const byte = c => Math.min(255, Math.max(0, Math.round(255 * (c < 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055))))
+const CAP_DASH = 16
 const css = new Map()
 
 function colour(k0, k1) {
@@ -48,7 +49,11 @@ export function drawInk(ctx, frame, scale) {
     const next = colour(dv.getUint32(p + 40, true), dv.getUint32(p + 44, true))
     if (next !== ink) ctx.fillStyle = ink = next
     const x0 = dv.getFloat32(p, true), y = dv.getFloat32(p + 4, true), x1 = dv.getFloat32(p + 16, true)
-    ctx.fillRect(Math.min(x0, x1), y - half, Math.abs(x1 - x0), half * 2)
+    // marrow: a dashed stroke is a row of dots, each `on` long and `period` from the next.
+    const period = dv.getUint32(p + 56, true) & CAP_DASH ? decodeHalf(dv.getUint16(p + 38, true)) : 0
+    if (!period) { ctx.fillRect(Math.min(x0, x1), y - half, Math.abs(x1 - x0), half * 2); continue }
+    const on = dv.getUint32(p + 52, true) / 255 * period
+    for (let x = x0; x < x1 - 0.01; x += period) ctx.fillRect(x, y - half, on, half * 2)
   }
   ctx.restore()
 }

@@ -256,7 +256,8 @@ priv fn fleck(mut v: ui.View<Msg>, dots: f32, p: Look) {
 fn Lane.blocked(l: Lane) -> bool { !l.listed && l.uses == 0 && !l.ever[3] }
 
 /// The columns `from..to` of a vessel: a round tube of ink, or a dry trace of one.
-priv fn tube(mut c: ui.canvas.Ctx, r: Run, thick: f32, blood: Blood, from: u64, to: u64, p: Look) {
+priv fn tube(mut c: ui.canvas.Ctx, h: f32, r: Run, thick: f32, blood: Blood, from: u64, to: u64, p: Look) {
+    let rows: Vec<Row> = [Row { y: line.to_f32() * SCREEN, pitch: if blood is .Dry { SCREEN * 2.0 } else { SCREEN } } for line in 0..(h / SCREEN).to_u64() + 2]
     for i in from..to {
         let x = r.x0 + (i.to_f32() + 0.5) * SCREEN
         if x > r.x1 { break }
@@ -265,10 +266,10 @@ priv fn tube(mut c: ui.canvas.Ctx, r: Run, thick: f32, blood: Blood, from: u64, 
         let steep = std.num.max(slope, 0.0 - slope)
         let half = if blood is .Dry { std.num.max(steep, 1.0) * SCREEN * 0.5 } else { reach(r.girth(thick, x), slope) }
         let top = std.num.max(std.f32.floor((y - half) / SCREEN) + 1.0, 0.0).to_u64()
-        for line in top..std.num.max(((y + half) / SCREEN).to_u64() + 1, top) {
+        for line in top..std.num.clamp(((y + half) / SCREEN).to_u64() + 1, top, std.num.max(rows.len(), top)) {
             let gy = line.to_f32() * SCREEN
             if blood is .Dry {
-                if (if steep > 1.0 { line } else { i }) % 2 == 0 { dot(mut c, x, gy, 0.8, p.faint) }
+                if (if steep > 1.0 { line } else { i }) % 2 == 0 { rows[line].dot(mut c, x, 0.8, p.faint) }
                 continue
             }
             let d = (gy - y) / half
@@ -277,9 +278,10 @@ priv fn tube(mut c: ui.canvas.Ctx, r: Run, thick: f32, blood: Blood, from: u64, 
             let tone = ui.clamp01(0.16 + 0.74 * nz * nz - 0.42 * d + 0.14 * (mist(x / 17.0 + 3.0, r.y0 + 9.0) - 0.5))
             let ink = if blood is .Lit { if tone > 0.45 { p.rose } else { p.coral } }
                 else if tone > 0.9 { p.coral } else if tone < 0.4 { p.deep } else { p.accent }
-            dot(mut c, x + (if line % 2 == 1 { SCREEN * 0.5 } else { 0.0 }), gy, SCREEN * 0.47 * std.f32.sqrt(tone), ink)
+            rows[line].dot(mut c, x + (if line % 2 == 1 { SCREEN * 0.5 } else { 0.0 }), SCREEN * 0.47 * std.f32.sqrt(tone), ink)
         }
     }
+    for i in 0..rows.len() { rows[i].end(mut c) }
 }
 
 priv fn vessel(mut v: ui.View<Msg>, key: str, w: f32, h: f32, r: Run, thick: f32, blood: Blood, grown: f32, p: Look) {
@@ -293,7 +295,7 @@ priv fn vessel(mut v: ui.View<Msg>, key: str, w: f32, h: f32, r: Run, thick: f32
         for part in 0..(cols + cut - 1) / cut {
             let to = std.num.min(part * cut + cut, cols)
             v.col_rev("p${part}", rev ^ (to << 2), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-                v.canvas_static("c", ui.Size { w, h }) { mut c => tube(mut c, r, thick, blood, part * cut, to, p) }
+                v.canvas_static("c", ui.Size { w, h }) { mut c => tube(mut c, h, r, thick, blood, part * cut, to, p) }
             }
         }
     }

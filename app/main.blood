@@ -40,7 +40,7 @@ priv fn font_dir() -> str needs { std.sys.Process, std.sys.Fs } {
 /// `ui.run` with marrow's own fonts. Given `at`, a second thread reads Claude's files there while the
 /// window shows its welcome, and follows them from then on.
 /// 2 when no window opens.
-priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) -> u8 needs { ui.WindowHost, std.sys.Stdio, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Process } {
+priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) -> u8 needs { ui.WindowHost, Screen, std.sys.Stdio, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     let sh = ui.Window.open(1240.0, 800.0, "marrow", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -60,6 +60,7 @@ priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) ->
         let chat = fork { crew(from, mail, true) }
         let rest = fork { crew(from, mail, false) }
         let fast = fork { amend(from, mail) }
+        let eyes = fork { glance(mail) }
         ui.dispatch_with(mut scene, mut desk, .Listen, desk_draw, desk_on)
         sh.run_with(mut scene, mut desk, 16, desk_draw, desk_on)
         while std.hot.try_with_box_mut<Mail, bool>(mail, |mut m: Mail| { m.stop = true; true }) is .None { std.sys.Clock.sleep(std.time.millis(1)) }
@@ -67,6 +68,7 @@ priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) ->
         std.tasks.Task.join_ok(move chat)
         std.tasks.Task.join_ok(move rest)
         std.tasks.Task.join_ok(move fast)
+        std.tasks.Task.join_ok(move eyes)
     }
     let _ = std.hot.try_box_drop<Mail>(mail)
     0
@@ -74,7 +76,18 @@ priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) ->
 
 /// What the thread that listens leaves for the window: the newest library, or that it can't listen.
 /// `out` is what the window wants done, `news` what the threads that run Claude have to tell.
-struct Mail { next: Option<marrow.Library> = .None, reading: marrow.view.Reading = marrow.view.Reading {}, deaf: bool = false, stop: bool = false, out: marrow.view.Outbox = marrow.view.Outbox {}, news: Vec<(u64, marrow.Said)> = [] }
+struct Mail { next: Option<marrow.Library> = .None, reading: marrow.view.Reading = marrow.view.Reading {}, deaf: bool = false, stop: bool = false, covered: bool = false, out: marrow.view.Outbox = marrow.view.Outbox {}, news: Vec<(u64, marrow.Said)> = [] }
+
+shareable extern service Screen { fn covered() -> u32 = "marrow_covered" }
+
+/// Looks a few times a second whether anyone can see the window, until it closes.
+priv fn glance(mail: u64) needs { Screen, std.sys.Clock } {
+    loop {
+        let covered = Screen.covered() != 0
+        if std.hot.try_with_box_mut<Mail, bool>(mail, |mut m: Mail| { m.covered = covered; m.stop }) == .Some(true) { return }
+        std.sys.Clock.sleep(std.time.millis(150))
+    }
+}
 
 /// The page, and the handle of its mail.
 struct Desk { page: marrow.view.State, mail: u64 }
@@ -82,6 +95,7 @@ struct Desk { page: marrow.view.State, mail: u64 }
 priv fn desk_draw(d: Desk, mut v: ui.View<marrow.view.Msg>) { marrow.view.draw(d.page, mut v) }
 
 priv fn desk_on(mut d: Desk, move msg: marrow.view.Msg, move cmds: ui.Cmds<marrow.view.Msg>) -> ui.Cmds<marrow.view.Msg> {
+    if msg is .Frame { d.page.covered = std.hot.try_with_box_mut<Mail, bool>(d.mail, |mut m: Mail| m.covered) ?? d.page.covered }
     if msg is .Listen {
         // `.None` while the other thread writes: the next time is soon enough.
         let got = std.hot.try_with_box_mut<Mail, (Option<marrow.Library>, bool, marrow.view.Reading)>(d.mail, |mut m: Mail| (std.mem.replace<Option<marrow.Library>>(mut m.next, .None), m.deaf, m.reading))
@@ -110,7 +124,7 @@ priv fn desk_on(mut d: Desk, move msg: marrow.view.Msg, move cmds: ui.Cmds<marro
 }
 
 pub fn main() -> u8 {
-    provide { std.os.Libc, std.tasks.PoolTasks, std.sys.Host, ui.WindowHost } {
+    provide { std.os.Libc, std.tasks.PoolTasks, std.sys.Host, ui.WindowHost, Screen } {
         let args = std.os.args()
         let has = args.len() > 0
         if has && (args[0] == "--help" || args[0] == "-h") { out(HELP); return 0 }

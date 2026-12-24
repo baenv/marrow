@@ -60,12 +60,27 @@ priv fn along(x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
     ui.clamp01(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))
 }
 
-/// The light on the heart at `(x, y)`, in units of its size from its middle, or `.None` beside it.
+/// What of the heart a level line can meet, so that its points need not try the rest.
+struct Slice { y: f32, flesh: Vec<u64>, sheen: Vec<(f32, f32, f32, f32, f32)>, threads: Vec<(f32, f32, f32, f32, f32)> }
+
+priv fn meets(y: f32, a: f32, b: f32, room: f32) -> bool { y > std.num.min(a, b) - room && y < std.num.max(a, b) + room }
+
+fn slice(y: f32) -> Slice {
+    let s = Slice { y, flesh: [], sheen: [], threads: [] }
+    // No piece swells by more than a fifth, an artery's shadow is 0.03 wide, and past three widths a sheen is nothing.
+    for q in 0..FLESH.len() { let f = FLESH[q]; if meets(y, f.y0, f.y1, std.num.max(f.r0, f.r1) * 1.2) { s.flesh.push(q) } }
+    for g in SHEEN { if meets(y, g.1, g.1, g.3 * 3.0) { s.sheen.push(g) } }
+    for t in THREADS { if meets(y, t.1, t.3, t.4 + 0.03) { s.threads.push(t) } }
+    s
+}
+
+/// The light on the heart at `x` on a line across it, in units of its size from its middle, or `.None` beside it.
 /// `knock` is the beat: the ventricles squeeze, and what they fill swells.
-fn flesh(x: f32, y: f32, knock: f32) -> Option<f32> {
+fn Slice.light(row: Slice, x: f32, knock: f32) -> Option<f32> {
+    let y = row.y
     let (high, which): (f32, u64) = (-9.0, 99)
     let (nx, ny, nz, tint, mouth): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 9.0)
-    for q in 0..FLESH.len() {
+    for q in row.flesh {
         let f = FLESH[q]
         let (dx, dy) = (f.x1 - f.x0, f.y1 - f.y0)
         let t = along(x, y, f.x0, f.y0, f.x1, f.y1)
@@ -106,7 +121,7 @@ fn flesh(x: f32, y: f32, knock: f32) -> Option<f32> {
     if ventricle || which == ATRIUM || which == TRUNK {
         let strand = std.f32.sin((y + x * 0.45 + 0.5 * x * x) * 62.0)
         tone += strand * (0.03 + 0.13 * gloss)
-        if ventricle { for s in SHEEN {
+        if ventricle { for s in row.sheen {
             let (ex, ey) = ((x - s.0) / s.2, (y - s.1) / s.3)
             tone += s.4 * std.f32.exp(0.0 - ex * ex - ey * ey) * (0.55 + 0.75 * strand)
         } }
@@ -114,7 +129,7 @@ fn flesh(x: f32, y: f32, knock: f32) -> Option<f32> {
     if ventricle || which == ATRIUM {
         // How far from the edge of the nearest artery, which stands up and leaves a shadow on both sides.
         let near: f32 = 9.0
-        for s in THREADS {
+        for s in row.threads {
             let t = along(x, y, s.0, s.1, s.2, s.3)
             let (ex, ey) = (x - s.0 - t * (s.2 - s.0), y - s.1 - t * (s.3 - s.1))
             near = std.num.min(near, std.f32.sqrt(ex * ex + ey * ey) - s.4)
@@ -154,7 +169,8 @@ priv fn fibre(mut c: ui.canvas.Ctx, row: u64, y: f32, size: f32, knock: f32, p: 
     let cols = (size * HEART_WIDE * 2.0 / FIBRE).to_u64()
     let shift = if row % 2 == 0 { 0.25 } else { 0.75 }
     let fy = (row.to_f32() + 0.5) * FIBRE / size - HEART_UP
-    let tones: Vec<Option<f32>> = [flesh((i.to_f32() + shift) * FIBRE / size - HEART_WIDE, fy, knock) for i in 0..cols]
+    let across = slice(fy)
+    let tones: Vec<Option<f32>> = [across.light((i.to_f32() + shift) * FIBRE / size - HEART_WIDE, knock) for i in 0..cols]
     let from: Option<u64> = .None
     for i in 0..cols + 1 {
         let solid = i < cols && tones[i] is .Some(_)
@@ -164,9 +180,11 @@ priv fn fibre(mut c: ui.canvas.Ctx, row: u64, y: f32, size: f32, knock: f32, p: 
             from = .None
         } }
     }
+    let dots = Row { y, pitch: FIBRE }
     for i in 0..cols {
         let tone = (tones[i] ?? continue) + 0.1 * (mist(i.to_f32() * 0.28 + 20.0, row.to_f32() * 0.28 + 20.0) - 0.5)
         let ink = if tone > 1.02 { p.shine } else if tone > 0.9 { p.rose } else if tone > 0.68 { p.coral } else if tone < 0.4 { p.deep } else { p.accent }
-        dot(mut c, (i.to_f32() + shift) * FIBRE, y, FIBRE * 0.48 * std.f32.sqrt(std.num.clamp(tone + 0.15, 0.12, 1.0)), ink)
+        dots.dot(mut c, (i.to_f32() + shift) * FIBRE, FIBRE * 0.48 * std.f32.sqrt(std.num.clamp(tone + 0.15, 0.12, 1.0)), ink)
     }
+    dots.end(mut c)
 }

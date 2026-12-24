@@ -1,0 +1,27 @@
+/// What a frame costs: `blood bench view/speed.blood`.
+namespace marrow.view
+
+priv fn frames(mut b: std.perf.Bencher, page: Page) -> u64 {
+    let s = State { lib: sample(1_798_100_000), page, seen: SEATED, age: REST, tick: BLOOM * 4 }
+    let w = ui.Scene.open<Msg>(4096, 1240.0, 800.0)
+    let sh = ui.FakeShell {}
+    while b.step() {
+        let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+    s.tick
+}
+
+pub fn bench_flow_frame(mut b: std.perf.Bencher) -> u64 { frames(mut b, .Flow) }
+
+pub fn bench_notes_frame(mut b: std.perf.Bencher) -> u64 { frames(mut b, .Notes) }
+
+/// The light of a whole heart, 72 dots by 108.
+pub fn bench_heart(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 0
+    while b.step() {
+        for j in 0..108u64 { let row = slice((j.to_f32() - 58.0) / 50.0); for i in 0..72u64 { if row.light((i.to_f32() - 36.0) / 50.0, 0.5) is .Some(_) { n += 1 } } }
+    }
+    n
+}

@@ -77,6 +77,7 @@ fn engrave(mut c: ui.canvas.Ctx, d: Drop, p: Look) {
     let side = pitch * CUT.to_f32()
     let (left, top) = (std.f32.floor(d.w - side) * 0.5, std.f32.floor(d.h - side) * 0.5)
     for j in 0..CUT {
+        let dots = Row { y: top + (j.to_f32() + 0.5) * pitch, pitch }
         for i in 0..CUT {
             let n = carved(art, i, j) ?? continue
             let (tone, _) = shade(n)
@@ -85,8 +86,9 @@ fn engrave(mut c: ui.canvas.Ctx, d: Drop, p: Look) {
             let ink = if !d.lit { if d.near { p.dim } else { p.faint } }
                 else if heat > 0.98 { p.shine } else if heat > 0.86 { p.rose } else if heat > 0.62 { p.coral } else if heat < 0.26 { p.deep } else { p.accent }
             let full = if d.lit { 0.7 + 0.3 * tone } else if d.near { 0.42 + 0.4 * tone } else { 0.2 + 0.4 * tone }
-            dot(mut c, left + (i.to_f32() + 0.5) * pitch, top + (j.to_f32() + 0.5) * pitch, pitch * 0.48 * std.f32.sqrt(full), ink)
+            dots.dot(mut c, left + (i.to_f32() + 0.5) * pitch, pitch * 0.48 * std.f32.sqrt(full), ink)
         }
+        dots.end(mut c)
     }
 }
 

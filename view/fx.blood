@@ -166,13 +166,15 @@ fn stain(mut v: ui.View<Msg>, w: f32, h: f32, beat: u64, p: Look) {
                     let cols = (w / 5.0).to_u64()
                     for r in 0..5u64 {
                         let row = b * 5 + r
+                        let y = row.to_f32() * 5.0 + 2.5
+                        let dots = Row { y: y - b.to_f32() * STAIN_BAND, pitch: 5.0 }
                         for i in 0..cols {
                             let x = (i.to_f32() + (if row % 2 == 0 { 0.25 } else { 0.75 })) * 5.0
-                            let y = row.to_f32() * 5.0 + 2.5
                             let away = std.f32.sqrt(x * x / (w * w) + y * y / (h * h))
                             let wet = (1.0 - away) * (0.35 + 1.1 * mist(x / 46.0 + 2.0, y / 62.0 + 5.0 + creep)) - 0.12
-                            if wet > 0.05 { dot(mut c, x, y - b.to_f32() * STAIN_BAND, 2.4 * std.f32.sqrt(ui.clamp01(wet)), p.stain) }
+                            if wet > 0.05 { dots.dot(mut c, x, 2.4 * std.f32.sqrt(ui.clamp01(wet)), p.stain) }
                         }
+                        dots.end(mut c)
                     }
                 }
             }
