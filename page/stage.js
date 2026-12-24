@@ -161,6 +161,13 @@ const film = $('film'), video = film.querySelector('video')
 for (const a of document.querySelectorAll('[data-film]')) a.onclick = ev => { ev.preventDefault(); film.showModal(); video.play() }
 film.onclose = () => video.pause()
 
+// The demo runs while it is in view. Without motion it waits for a click.
+const demo = $('demo'), cut = matchMedia('(max-width: 860px)').matches ? 'ask-narrow' : 'ask'
+demo.poster = cut + '.jpg'
+demo.src = cut + '.mp4'
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) demo.controls = true
+else new IntersectionObserver(([seen]) => seen.isIntersecting ? demo.play().catch(() => { demo.controls = true }) : demo.pause(), { threshold: 0.3 }).observe(demo)
+
 host.still = matchMedia('(prefers-reduced-motion: reduce)').matches
 if (host.still) $('again').hidden = rest.hidden = true
 places.mark(0)

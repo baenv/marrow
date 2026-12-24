@@ -2,15 +2,16 @@
 
 <img src="docs/marrow.gif" width="960" alt="marrow: what Claude Code remembers, and whether it uses it. Saved notes run like blood vessels through MEMORY.md to what became of them.">
 
-[try it in your browser](https://marrow.nineheavens.online) · [install](#install) · [use it](#use-it) · [what it can't tell](#what-it-cant-tell)
+[try it in your browser](https://marrow.nineheavens.online) · [install](#install) · [use it](#use-it) · [ask Claude](#ask-claude) · [what it can't tell](#what-it-cant-tell)
 
 </div>
 
 Claude Code saves notes about you and your projects. **marrow shows which ones it uses.**
 
 **a verdict for each note.** keep it, check it or fix it, and why.<br>
-**live.** a note lights up when Claude opens it.<br>
-**ask Claude.** it shows, checks and fixes notes for you. nothing changes until you ask, each fix is tested first, and you can undo it.
+**ask Claude.** say what you want. it finds the notes, checks them against your project and fixes them in the background.<br>
+**tested.** each fix is tried on a few questions before it's written. you see the score, and you can undo it.<br>
+**live.** a note lights up when Claude opens it.
 
 **early.** a Mac app in [Blood](https://blood-lang.org) 0.0.21, which is pre-alpha. tried on one Mac.
 
@@ -27,14 +28,27 @@ no notes yet? `out/marrow --sample` opens made-up ones.
 
 ## use it
 
-<img src="docs/notes.png" width="960" alt="The Notes page with made-up notes, and one note open with its verdict">
+<img src="docs/notes.png" width="960" alt="The Notes page with made-up notes. One note is open, with its verdict and a resolve button. The ask box is at the bottom.">
 
 **notes.** each step is four days. red: Claude used it. grey: it didn't. start with "needs care".<br>
 **flow.** the busier the note, the faster it beats. a red × is missing from `MEMORY.md`.<br>
-**search.** Cmd+F. `dshbrd` finds "dashboards".<br>
-**ask.** Cmd+K. "show corrections to fix in shop" moves the page. "check the npm notes and fix them" does the work, and shows each step. "list fix" shows only the notes to fix. "ask me what to fix" gives you choices to click.<br>
-**resolve.** on a note marked check or fix. Claude compares it with the project and settles it in the background. then **undo**, if you don't like it.<br>
-**the test.** before a fix is written, Claude answers the same few questions twice: once with the old notes, once with the new. you see both answers and the score. if the new notes lose a right answer, the fix waits, and you can still **write it anyway**.
+**search.** Cmd+F. `dshbrd` finds "dashboards".
+
+## ask Claude
+
+<img src="docs/test.png" width="960" alt="A request in the ask box, with made-up notes: check the checkout note and fix it. The blood vessel is full. It works: 1 of 3 right before, 3 of 3 after. Below it, a question with the old answer and the new one.">
+
+Cmd+K, then say it your way:
+
+- "show corrections to fix in shop" moves the page. "list fix" shows only the notes to fix.
+- "is the checkout note still right?" compares it with the project.
+- "check the npm notes and fix them" does the work. a blood vessel fills as Claude goes, and each step is named.
+- "ask me what to fix" gives you choices to click.
+
+**resolve.** on a note marked check or fix. one click, and Claude settles it while you do something else.<br>
+**the test.** before a fix is written, Claude answers the same few questions twice: once with the old notes, once with the new. you see both answers and the score.<br>
+**held back.** if the new notes lose a right answer, the fix waits. you can still **write it anyway**.<br>
+**undo.** puts the old notes back.
 
 ## what it keeps
 
@@ -42,7 +56,7 @@ no notes yet? `out/marrow --sample` opens made-up ones.
 
 Claude Code deletes its logs after 30 days. open marrow once a month to keep the dates.
 
-## when you ask Claude
+## what happens when you ask
 
 it runs the Claude Code on your Mac, with your account, so it counts toward your usage. your question, the list of notes and what Claude reads in your projects go to Anthropic, as in any session. the test of a fix also sends the notes and up to 20 of your earlier messages in that project, and runs Claude 4 to 7 more times for each project. if the test itself fails, the fix is written and marked "not tested". until you ask, marrow uses no network.
 
