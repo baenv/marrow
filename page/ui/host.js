@@ -1,4 +1,4 @@
-// ui.web's browser host from github.com/anomalyco/blood v0.0.21 (MIT), with three changes marked `marrow:`.
+// ui.web's browser host from github.com/anomalyco/blood v0.0.21 (MIT), with changes marked `marrow:`.
 import wasm from '../wasm.js'
 import { drawInk } from './ink.js'
 import { EV, A11Y_ACT, ROLE, A11Y_FLAG, CTRL_OVERLAY, EDIT_OP, STRIDE } from './abi.js'
@@ -862,7 +862,7 @@ export async function start(opts = {}) {
     failRuntime(err, true)
   }
   const [wasmRes, renRes] = await Promise.allSettled([
-    /* marrow: the module is inlined */ Promise.resolve(Uint8Array.from(atob(wasm), c => c.charCodeAt(0)).buffer),
+    /* marrow: the module is inlined, gzipped */ new Response(new Blob([Uint8Array.from(atob(wasm), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),
     renderer(back, onDeviceLost, overlayBack),
   ])
   let destroyRenderer = renRes.status === 'fulfilled' ? renRes.value[2] : () => {}
@@ -900,7 +900,7 @@ export async function start(opts = {}) {
   }
   let ui
   try {
-    ui = await openWindow(bytes, posFinite(surface.clientWidth), height, matchMedia('(prefers-reduced-motion: reduce)').matches)
+    ui = await openWindow(bytes, posFinite(surface.clientWidth), height, matchMedia('(prefers-reduced-motion: reduce)').matches, surface.dataset.stage === 'true') // marrow: or the bare stage
   } catch (err) {
     destroyRenderer()
     removeCreatedOverlays()
@@ -1285,6 +1285,8 @@ export async function start(opts = {}) {
       accessOverlay.classList.toggle('inspect', e.target.checked)
     })
     teardown.announce = announcer.announce
+    teardown.ui = ui // marrow: for page/stage.js
+    teardown.send = send
     if (!showShapes) applyShapesVis()
     if (!showLabels) applyLabelsVis()
     resize()
@@ -1304,6 +1306,5 @@ function fail(err) {
   }
 }
 
-if (typeof document !== 'undefined' && document.getElementById('surface')) {
-  start().catch(fail)
-}
+// marrow: exported, so the intro page can talk to what runs.
+export const running = start().catch(fail)

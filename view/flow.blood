@@ -582,20 +582,25 @@ fn timeline(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
     }
 }
 
-/// The bars, inked up to day `head`, over a few dates.
-fn days(mut v: ui.View<Msg>, s: State, uses: Vec<u64>, most: u64, bw: f32, head: f32, p: Look) {
+/// The bars, inked up to day `head`.
+fn bars(mut v: ui.View<Msg>, uses: Vec<u64>, most: u64, bw: f32, head: f32, p: Look) {
     let dw = bw / DAYS.to_f32()
-    v.col("days", ui.Box { w: .Fixed(bw), h: .Fixed(BARS + 20.0) }) { mut v =>
-        v.decorative()
-        v.row("bars", ui.Box { w: .Fixed(bw), h: .Fixed(BARS) }) { mut v =>
-            for d in 0..DAYS {
-                let past = d.to_f32() < head
-                let tall = if uses[d] == 0 { 0.0 } else { 6.0 + (BARS - 6.0) * uses[d].to_f32() / most.to_f32() }
-                v.col_rev("d${d}", 1 | ((if past { 1u64 } else { 0u64 }) << 1) | ((tall * 4.0).to_u64() << 2) | ((dw * 8.0).to_u64() << 20), ui.Box { w: .Fixed(dw), h: .Fixed(BARS) }) { mut v =>
-                    v.canvas_static("c", ui.Size { w: dw, h: BARS }) { mut c => bar(mut c, d, dw, tall, past, p) }
-                }
+    v.row("bars", ui.Box { w: .Fixed(bw), h: .Fixed(BARS) }) { mut v =>
+        for d in 0..DAYS {
+            let past = d.to_f32() < head
+            let tall = if uses[d] == 0 { 0.0 } else { 6.0 + (BARS - 6.0) * uses[d].to_f32() / most.to_f32() }
+            v.col_rev("d${d}", 1 | ((if past { 1u64 } else { 0u64 }) << 1) | ((tall * 4.0).to_u64() << 2) | ((dw * 8.0).to_u64() << 20), ui.Box { w: .Fixed(dw), h: .Fixed(BARS) }) { mut v =>
+                v.canvas_static("c", ui.Size { w: dw, h: BARS }) { mut c => bar(mut c, d, dw, tall, past, p) }
             }
         }
+    }
+}
+
+/// The bars over a few dates.
+fn days(mut v: ui.View<Msg>, s: State, uses: Vec<u64>, most: u64, bw: f32, head: f32, p: Look) {
+    v.col("days", ui.Box { w: .Fixed(bw), h: .Fixed(BARS + 20.0) }) { mut v =>
+        v.decorative()
+        bars(mut v, uses, most, bw, head, p)
         v.row("dates", ui.Box { w: .Fixed(bw), h: .Fixed(20.0), align: .End }) { mut v =>
             for c in 0..4u64 {
                 let day = s.lib.now - (DAYS - 1 - c * 8).to_i64() * marrow.DAY

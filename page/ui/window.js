@@ -37,7 +37,7 @@ function toBasisU64(basis, fallback) {
 // The control names, ordering, values and clipped positions all come from Blood.
 // Every plane buffer grows lazily on demand via `blood_alloc` / `blood_free` so no
 // fixed item cap exists and unused planes allocate nothing.
-export async function openWindow(bytes, width, height, reduced) {
+export async function openWindow(bytes, width, height, reduced, stage = false) {
   const { module, instance: { exports: e } } = await WebAssembly.instantiate(bytes, {})
   if (WebAssembly.Module.imports(module).length) throw Error('Unexpected imports')
   let dead = false
@@ -113,7 +113,7 @@ export async function openWindow(bytes, width, height, reduced) {
   }
 
   if (typeof e.__wasm_call_ctors === 'function') guard(() => e.__wasm_call_ctors())
-  const handle = guard(() => e.open_surface(width, height, reduced ? 1 : 0))
+  const handle = guard(() => (stage ? e.open_stage : e.open_surface)(width, height, reduced ? 1 : 0))
   if (!handle) throw Error('Failed to open window')
 
   let headerPtr
@@ -192,6 +192,7 @@ export async function openWindow(bytes, width, height, reduced) {
   }
 
   return {
+    exports: e, handle, // marrow: for page/stage.js
     get dead() { return dead },
     edit(now, id, command, anchor, caret, data = '', basis = undefined) {
       const payload = encoder.encode(data)

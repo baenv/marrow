@@ -4,17 +4,109 @@ namespace marrow.web
 /// 24 December 2026. The preview has no clock.
 const SAMPLE_NOW: i64 = 1_798_100_000
 
+/// The app, and what only the intro page needs: `bare` drops the window around the pages, `held` stops the replay
+/// on a frame, and `asks` waits for the page's knock.
+struct Model { app: marrow.view.State, bare: bool, held: Option<u64> = .None, paused: bool = false, asks: Vec<marrow.view.Msg> = [] }
+
 struct State {
-    model: marrow.view.State
+    model: Model
     surface: ui.web.Surface<marrow.view.Msg>
 }
 
-@export("open_surface")
-pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
+fn draw(m: Model, mut v: ui.View<marrow.view.Msg>) {
+    if m.bare { marrow.view.stage(m.app, mut v) } else { marrow.view.draw(m.app, mut v) }
+}
+
+fn on(mut m: Model, move msg: marrow.view.Msg, move cmds: ui.Cmds<marrow.view.Msg>) -> ui.Cmds<marrow.view.Msg> {
+    if !m.bare { return marrow.view.on(mut m.app, move msg, move cmds) }
+    if msg is .Frame {
+        // Asleep: no next frame is asked for, so the browser can rest.
+        if m.paused { m.app.moving = false; return move cmds }
+        cmds = marrow.view.on(mut m.app, .Frame, move cmds)
+    } else if msg is .Seek {
+        let asks = m.asks.clone()
+        m.asks = []
+        for a in asks { cmds = marrow.view.on(mut m.app, a.clone(), move cmds) }
+    } else {
+        m.paused = false
+        cmds = marrow.view.on(mut m.app, move msg, move cmds)
+    }
+    // The time line moves a finished drawing: no growing in.
+    if m.held is .Some(f) { m.app.replay = .Some(f); m.app.tick = std.num.max(m.app.tick, 100) }
+    move cmds
+}
+
+priv fn open(width: f32, height: f32, reduced: bool, bare: bool) -> u64 {
     std.hot.box_new<State>(State {
-        model: marrow.view.State { lib: marrow.view.sample(SAMPLE_NOW), still: reduced }
+        model: Model { app: marrow.view.State { lib: marrow.view.sample(SAMPLE_NOW), still: reduced }, bare }
         surface: ui.web.Surface.open<marrow.view.Msg>(width, height, reduced)
     })
+}
+
+@export("open_surface")
+pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 { open(width, height, reduced, false) }
+
+/// The intro page's stage.
+@export("open_stage")
+pub fn open_stage(width: f32, height: f32, reduced: bool) -> u64 { open(width, height, reduced, true) }
+
+const NOTE: str = "friday deploys"
+
+/// Leaves a request from the intro page. It takes effect at the next knock, the key `~`.
+@export("ask_stage")
+pub fn ask_stage(handle: u64, what: u32, arg: u32) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let flow = s.model.app.page is .Flow && s.model.app.open is .None
+    s.model.paused = false
+    if what != 5 { s.model.held = .None }
+    match what {
+        // The scenes, in the order of the tabs.
+        0 => { s.model.asks = [.Clear, .Go(.Flow), .Project(0), .Replay] }
+        1 => { s.model.asks = [.Clear, .Project(1), .Look(.All)] }
+        2 => { s.model.asks = [.Clear, .Project(0), .Look(.Care)] }
+        3 => {
+            let i = s.model.app.lib.notes.find_index { n => n.title == NOTE } ?? 0
+            s.model.asks = [.Clear, .Project(1), .Look(.All), .Open(i)]
+        }
+        4 => { s.model.asks = [.Clear, .Project(0), .Look(.All)] }
+        // The time line: held on a frame, then let go. A replay past its end is now.
+        5 => { s.model.held = .Some(arg.to_u64()); s.model.asks = if flow { [] } else { [.Clear, .Project(0), .Go(.Flow)] } }
+        6 => { s.model.asks = if s.model.app.moving || s.model.app.still { [] } else { [.Frame] }; if s.model.app.still || arg.to_u64() >= marrow.view.MONTH { s.model.app.replay = .None } }
+        7 => { s.model.paused = true; s.model.asks = [] }
+        8 => { s.model.asks = [.Frame] }
+        _ => { return false }
+    }
+    true
+}
+
+@export("find_stage")
+pub fn find_stage(handle: u64, words: [u8]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let text = std.text.from_utf8_slice(words) catch { _ => return false }
+    s.model.asks = [.Find(text)]
+    true
+}
+
+/// Writes `text` when it fits, and says how long it is.
+priv fn put(text: str, mut out: [u8]) -> u32 {
+    if text.len() <= out.len() { for i in 0..text.len() { out[i] = text.byte(i) } }
+    text.len().to_u32()
+}
+
+@export("tell_stage")
+pub fn tell_stage(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    put(s.model.app.tell(), mut out)
+}
+
+@export("tell_verdicts")
+pub fn tell_verdicts(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    put(s.model.app.verdicts(), mut out)
 }
 
 @export("close_surface")
@@ -28,7 +120,7 @@ pub fn step_surface(
 ) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
-    let h = s.surface.step_with(mut s.model, now_ns, kind, mods, a, b, marrow.view.draw, marrow.view.on)
+    let h = s.surface.step_with(mut s.model, now_ns, kind, mods, a, b, draw, on)
     ui.web.write_header(h, mut header)
 }
 
@@ -38,7 +130,7 @@ pub fn edit_surface(
 ) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
-    s.surface.edit_with(mut s.model, id, time_ns, basis, command, anchor, caret, data, marrow.view.draw, marrow.view.on)
+    s.surface.edit_with(mut s.model, id, time_ns, basis, command, anchor, caret, data, draw, on)
 }
 
 // Reborrow `out` as `out[0u64..len]` so its scope ends before `defer` restores `s`

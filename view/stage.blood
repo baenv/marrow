@@ -1,0 +1,76 @@
+/// The intro page's stage: the pages of the window without the window around them. HTML has the tabs and the time line.
+namespace marrow.view
+
+/// The page's side margin, the same sum as `--edge` in `page/index.html`.
+priv fn margin(full: f32) -> f32 { std.num.clamp(full * 0.083, 24.0, 120.0) }
+
+const PANEL_PAD: f32 = 18.0
+
+/// Frames in the replay, for the time line.
+pub const MONTH: u64 = REPLAY
+
+pub fn stage(s: State, mut v: ui.View<Msg>) {
+    let p = look()
+    let edge = margin(v.width())
+    let w = v.width() - edge * 2.0
+    let h = v.height() - BARS
+    // Air over the bars, so a long note does not run into them.
+    let room = h - 16.0
+    let beside = w >= 900.0
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .Close)
+    // The page knocks with this key after it has left a request.
+    v.key(ui.KeyIn.Char { ch: '~' }, ui.Mods {}, .Seek)
+    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.ground) }) }) { mut v =>
+        let open = s.open is .Some(_)
+        // A panel has a margin of its own.
+        let left = if open && !beside { edge - PANEL_PAD } else { edge }
+        v.row("scene", ui.Box { h: .Fixed(h), pad: ui.Insets { left } }) { mut v =>
+            if !open || beside {
+                let mw = if open { w - PANEL - EDGE } else { w }
+                v.col("main", ui.Box { w: .Fixed(mw), h: .Fixed(room) }) { mut v =>
+                    if s.page is .Flow { flow(mut v, s, mw, room, p) } else { list(mut v, s, mw, p) }
+                }
+            }
+            if s.open is .Some(i) {
+                if beside { v.spacer("air", .Fixed(EDGE), .Fixed(1.0)) }
+                let pw = if beside { PANEL } else { w + PANEL_PAD * 2.0 }
+                v.col("panel", ui.Box { w: .Fixed(pw), h: .Fixed(room) }) { mut v => panel(mut v, s, i, pw, beside, p) }
+            }
+        }
+        let (uses, most) = s.tally(.None)
+        let head = if s.replay is .Some(f) { std.num.min(f, REPLAY).to_f32() / REPLAY.to_f32() * DAYS.to_f32() } else { DAYS.to_f32() }
+        v.row("month", ui.Box { h: .Fixed(BARS), pad: ui.Insets { left: edge } }) { mut v => v.decorative(); bars(mut v, uses, most, w, head, p) }
+    }
+}
+
+/// What the page writes around the stage, split by tabs: the page, whether a note is open, the frame, the day,
+/// uses so far, notes in the list, then the last use with words in it: its note, the question and the answer.
+pub fn State.tell(s: State) -> str {
+    let clock = s.clock()
+    let uses: u64 = 0
+    let last: i64 = 0
+    let said = "\t\t"
+    for n in s.lib.notes {
+        for e in n.events {
+            if !e.act.is_use() || n.kind is .Index || e.at > clock { continue }
+            uses += 1
+            if e.asked.len() > 0 && e.at > last { last = e.at; said = "${n.title}\t${e.asked}\t${e.answer}" }
+        }
+    }
+    let page = if s.page is .Flow { "flow" } else { "notes" }
+    let open = if s.open is .Some(_) { "open" } else { "" }
+    "$page\t$open\t${s.replay ?? REPLAY}\t${marrow.day(clock, s.lib.offset)}\t$uses\t${s.count(s.tab)}\t$said"
+}
+
+/// A line for each note but the index: project, name, uses, verdict, reason. What needs care comes first.
+pub fn State.verdicts(s: State) -> str {
+    let out = ""
+    let order: [marrow.Advice; 4] = [.Fix, .Review, .Keep, .Gone]
+    for a in order {
+        for n in s.lib.notes {
+            if n.advice != a || n.kind is .Index { continue }
+            out.push("${s.lib.projects[n.project].name}\t${n.title}\t${n.uses()}\t${advice_word(a)}\t${n.why}\n")
+        }
+    }
+    out
+}

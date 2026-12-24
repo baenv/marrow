@@ -162,7 +162,7 @@ priv fn dots(uses: u64) -> f32 {
     if uses == 0 { 4.6 } else if uses == 1 { 6.2 } else if uses < 4 { 7.2 } else { 8.2 }
 }
 
-priv fn advice_word(a: marrow.Advice) -> str {
+fn advice_word(a: marrow.Advice) -> str {
     match a { .Keep => "keep", .Fix => "fix", .Review => "check", .Gone => "gone" }
 }
 
@@ -262,7 +262,7 @@ priv fn head(mut v: ui.View<Msg>, key: str, words: str, w: f32, align: ui.TextAl
     v.text_box(key, words, .Fixed(w), .Fixed(17.0), st)
 }
 
-priv fn list(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
+fn list(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
     let c = cols(w)
     let step = c.steps / 8.0
     // `24 Nov` needs six characters and air. When the steps are narrow only every second one has a date,

@@ -344,3 +344,24 @@ test "a date fits over the steps at every width" {
         assert (if step < 50.0 { step * 2.0 } else { step }) >= cells("24 Nov").to_f32() * 12.0 * EM
     }
 }
+
+test "the intro page's stage draws every scene, and tells what the page writes" {
+    for w in [1440.0f32, 900.0, 390.0] {
+        let (win, s) = window(w)
+        let sh = ui.FakeShell {}
+        for page in [Page.Notes, Page.Flow] {
+            for open in [Option<u64>.None, .Some(1)] {
+                s.page = page; s.open = open; s.replay = if page is .Flow { .Some(300) } else { .None }
+                win.invalidate()
+                let _ = win.step_with(s, mut sh, ui.OutlineText {}, stage)
+            }
+        }
+        // The name, the question and the answer are the last three of nine.
+        assert std.text.count(s.tell(), "\t") == 8
+    }
+    let (_, s) = window(390.0)
+    let said = s.verdicts()
+    assert said.starts_with("shop\t")
+    assert std.text.count(said, "\n") == s.lib.notes.count { n => !(n.kind is .Index) }
+    assert !said.contains("MEMORY.md\t")
+}
