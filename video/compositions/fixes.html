@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <template>
+      <style>
+        @font-face { font-family: Torn; src: url("assets/fonts/Marrow-Torn.ttf"); }
+        @font-face { font-family: Kinky; src: url("assets/fonts/OpenMono-Kinky.ttf"); }
+        @font-face { font-family: Heavy; src: url("assets/fonts/OpenMono-Bold.ttf"); }
+        @font-face { font-family: Mark; src: url("assets/fonts/Marrow-Wordmark.ttf"); }
+        #root { position: absolute; inset: 0; overflow: hidden; background: #0a0a0a; color: #fff; }
+        #root .all { position: absolute; inset: 0; }
+        #root .big { position: absolute; font-family: Torn; line-height: 1; white-space: pre; transform-origin: 0 0; }
+        #root .big span { display: inline-block; }
+        #root .code { position: absolute; font-family: Kinky; white-space: pre; }
+        #root .bold { position: absolute; font-family: Heavy; white-space: pre; }
+        #root .plate { position: absolute; background: #dc1f3a; color: #0a0a0a; }
+        #fixes-ground { background: #dc1f3a; color: #0a0a0a; }
+        #fixes-one { left: 60px; top: 48px; font-size: 363px; transform: scaleY(1.42); }
+        #fixes-two { left: 60px; top: 555px; font-size: 274px; transform: scaleY(1.76); }
+        #fixes-w2, #fixes-w3, #fixes-w4 { opacity: 0; }
+      </style>
+      <div id="root" data-composition-id="fixes" data-start="0" data-duration="2" data-width="1920" data-height="1080">
+        <div id="fixes-ground" class="all">
+          <div id="fixes-one" class="big"><span id="fixes-w1">CLAUDE</span> <span id="fixes-w2">FIXES</span></div>
+          <div id="fixes-two" class="big"><span id="fixes-w3">ITS OWN</span> <span id="fixes-w4">MEMORY</span></div>
+        </div>
+      </div>
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true }), el = id => document.getElementById(id), CUE = Ink.CUES
+          tl.set("#fixes-w2", { opacity: 1 }, 0.25)
+          tl.set("#fixes-w3", { opacity: 1 }, CUE.memory - 10)
+          tl.set("#fixes-w4", { opacity: 1 }, CUE.memory - 9.75)
+          window.__timelines["fixes"] = tl
+        })()
+      </script>
+    </template>
+  </body>
+</html>

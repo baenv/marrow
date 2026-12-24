@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <template>
+      <style>
+        @font-face { font-family: Torn; src: url("assets/fonts/Marrow-Torn.ttf"); }
+        @font-face { font-family: Kinky; src: url("assets/fonts/OpenMono-Kinky.ttf"); }
+        @font-face { font-family: Heavy; src: url("assets/fonts/OpenMono-Bold.ttf"); }
+        @font-face { font-family: Mark; src: url("assets/fonts/Marrow-Wordmark.ttf"); }
+        #root { position: absolute; inset: 0; overflow: hidden; background: #0a0a0a; color: #fff; }
+        #root .all { position: absolute; inset: 0; }
+        #root .big { position: absolute; font-family: Torn; line-height: 1; white-space: pre; transform-origin: 0 0; }
+        #root .big span { display: inline-block; }
+        #root .code { position: absolute; font-family: Kinky; white-space: pre; }
+        #root .bold { position: absolute; font-family: Heavy; white-space: pre; }
+        #root .plate { position: absolute; background: #dc1f3a; color: #0a0a0a; }
+        #note-card { position: absolute; left: 80px; top: 70px; width: 1760px; height: 480px; transform-origin: 50% 50%; }
+        #note-card canvas { position: absolute; left: 0; top: 0; }
+        #root .ink { color: #0a0a0a; }
+        #note-name { left: 56px; top: 44px; font-size: 44px; line-height: 1; }
+        #note-age { right: 56px; top: 44px; font-size: 40px; line-height: 1; color: #6d645c; }
+        #note-rows { left: 56px; top: 132px; font-size: 92px; line-height: 104px; }
+        #note-ask { left: 80px; top: 640px; font-size: 58px; line-height: 1; }
+        #note-ask b { color: #dc1f3a; font-weight: normal; }
+        #note-ask i { display: inline-block; width: 30px; height: 60px; background: #fff; vertical-align: -8px; margin-left: 6px; }
+        #note-say { left: 80px; top: 754px; font-size: 58px; line-height: 84px; color: #c9c9c9; }
+        #note-say b { color: #dc1f3a; font-weight: normal; }
+        #note-stamp { position: absolute; left: 560px; top: 372px; width: 1240px; height: 520px; transform: rotate(-4deg); }
+        #note-plate { left: 0; top: 0; width: 1240px; height: 520px; }
+        #note-wrong { left: 60px; top: 12px; font-size: 400px; transform: scaleX(1.05); }
+        #note-why { left: 66px; top: 428px; font-size: 50px; line-height: 1; }
+      </style>
+      <div id="root" data-composition-id="note" data-start="0" data-duration="6" data-width="1920" data-height="1080">
+        <div id="note-stage" class="all">
+          <div id="note-card">
+            <canvas id="note-paper" width="1760" height="480"></canvas>
+            <div id="note-name" class="bold ink">checkout_launch.md</div>
+            <div id="note-age" class="code">52 days old</div>
+            <div id="note-rows" class="code ink" data-layout-allow-overlap>New checkout
+Staff and Canada   on
+The rest           off</div>
+          </div>
+          <div id="note-ask" class="code" data-layout-allow-overlap><b>you</b>     <span id="note-q"></span><i id="note-caret"></i></div>
+          <div id="note-say" class="code" data-layout-allow-overlap data-layout-allow-occlusion><b>claude</b>  <span id="note-a1"></span>
+        <span id="note-a2"></span></div>
+        </div>
+        <div id="note-over" class="all clip" data-layout-allow-overlap data-start="4" data-duration="2"><div id="note-stamp"><div id="note-hit"><div id="note-plate" class="plate"><div id="note-wrong" class="big">WRONG</div><div id="note-why" class="bold">it is on for every shop now</div></div></div></div></div>
+      </div>
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true }), el = id => document.getElementById(id), CUE = Ink.CUES
+          const at = t => t - 4, asked = CUE.question, A1 = "Not yet. The new checkout is only", A2 = "on for staff and Canada."
+          Ink.sheet(el("note-paper"), 3); Ink.tear(el("note-card"), 1760, 480, 5, 9); Ink.tear(el("note-plate"), 1240, 520, 9, 12)
+          tl.fromTo("#note-card", { rotation: -1.2, y: -26 }, { rotation: 0, y: 0, duration: 0.2, ease: "power4.out" }, 0)
+          Ink.run(tl, 6, t => {
+            const n = Ink.pressed(CUE.question_keys, t + 4), s = Math.round(Ink.clamp((t - at(CUE.answer)) / 0.4) * (A1.length + A2.length))
+            el("note-q").textContent = asked.slice(0, n)
+            el("note-caret").style.opacity = t < at(CUE.answer) && (n < asked.length || t % 0.5 < 0.25) ? 1 : 0
+            el("note-say").style.opacity = t >= at(CUE.answer) - 1e-4 ? 1 : 0
+            el("note-a1").textContent = A1.slice(0, s); el("note-a2").textContent = A2.slice(0, Math.max(0, s - A1.length))
+          })
+          tl.set("#note-hit", { transformOrigin: "620px 260px" }, 0)
+          Ink.slam(tl, "#note-hit", at(CUE.wrong), 1.45); Ink.shake(tl, "#note-stage", at(CUE.wrong), 16)
+          window.__timelines["note"] = tl
+        })()
+      </script>
+    </template>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <template>
+      <style>
+        @font-face { font-family: Torn; src: url("assets/fonts/Marrow-Torn.ttf"); }
+        @font-face { font-family: Kinky; src: url("assets/fonts/OpenMono-Kinky.ttf"); }
+        @font-face { font-family: Heavy; src: url("assets/fonts/OpenMono-Bold.ttf"); }
+        @font-face { font-family: Mark; src: url("assets/fonts/Marrow-Wordmark.ttf"); }
+        #root { position: absolute; inset: 0; overflow: hidden; background: #0a0a0a; color: #fff; }
+        #root .all { position: absolute; inset: 0; }
+        #root .big { position: absolute; font-family: Torn; line-height: 1; white-space: pre; transform-origin: 0 0; }
+        #root .big span { display: inline-block; }
+        #root .code { position: absolute; font-family: Kinky; white-space: pre; }
+        #root .bold { position: absolute; font-family: Heavy; white-space: pre; }
+        #root .plate { position: absolute; background: #dc1f3a; color: #0a0a0a; }
+        #bone-film { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+      </style>
+      <div id="root" data-composition-id="bone" data-start="0" data-duration="2" data-width="1920" data-height="1080">
+        <video id="bone-film" src="assets/app/bone.mp4" muted playsinline data-start="0" data-duration="2" data-track-index="1"></video>
+      </div>
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true }), el = id => document.getElementById(id), CUE = Ink.CUES
+          tl.to({}, { duration: 2 }, 0)
+          window.__timelines["bone"] = tl
+        })()
+      </script>
+    </template>
+  </body>
+</html>

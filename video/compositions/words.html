@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <template>
+      <style>
+        @font-face { font-family: Torn; src: url("assets/fonts/Marrow-Torn.ttf"); }
+        @font-face { font-family: Kinky; src: url("assets/fonts/OpenMono-Kinky.ttf"); }
+        @font-face { font-family: Heavy; src: url("assets/fonts/OpenMono-Bold.ttf"); }
+        @font-face { font-family: Mark; src: url("assets/fonts/Marrow-Wordmark.ttf"); }
+        #root { position: absolute; inset: 0; overflow: hidden; background: #0a0a0a; color: #fff; }
+        #root .all { position: absolute; inset: 0; }
+        #root .big { position: absolute; font-family: Torn; line-height: 1; white-space: pre; transform-origin: 0 0; }
+        #root .big span { display: inline-block; }
+        #root .code { position: absolute; font-family: Kinky; white-space: pre; }
+        #root .bold { position: absolute; font-family: Heavy; white-space: pre; }
+        #root .plate { position: absolute; background: #dc1f3a; color: #0a0a0a; }
+        #root .word { left: 60px; top: 45px; font-size: 1012px; color: #fff; }
+        #words-box { left: 60px; top: 130px; font-size: 584px; color: #dc1f3a; }
+        #words-more { left: 74px; top: 66px; font-size: 48px; line-height: 1; }
+      </style>
+      <div id="root" data-composition-id="words" data-start="0" data-duration="2" data-width="1920" data-height="1080">
+        <div id="words-0" class="all clip" data-start="0.0" data-duration="0.25"><div class="big word" style="transform: scaleX(1.254)">ASK</div></div>
+        <div id="words-1" class="all clip" data-start="0.25" data-duration="0.25"><div class="big word" style="transform: scaleX(0.824)">SHOW</div></div>
+        <div id="words-2" class="all clip" data-start="0.5" data-duration="0.25"><div class="big word" style="transform: scaleX(0.763)">CHECK</div></div>
+        <div id="words-3" class="all clip" data-start="0.75" data-duration="0.25"><div class="big word" style="transform: scaleX(1.604)">FIX</div></div>
+        <div id="words-4" class="all clip" data-start="1.0" data-duration="0.25"><div class="big word" style="transform: scaleX(1.069)">TEST</div></div>
+        <div id="words-5" class="all clip" data-start="1.25" data-duration="0.25"><div class="big word" style="transform: scaleX(0.912)">UNDO</div></div>
+        <div id="words-end" class="all clip" data-start="1.5" data-duration="0.5"><div id="words-more" class="code">all of it from</div><div id="words-lift"><div id="words-box" class="big" style="transform: scaleY(1.52)">ONE BOX</div></div></div>
+      </div>
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true }), el = id => document.getElementById(id), CUE = Ink.CUES
+          tl.set("#words-lift", { transformOrigin: "960px 540px" }, 0)
+          Ink.slam(tl, "#words-lift", CUE.one_box - 36, 1.12)
+          window.__timelines["words"] = tl
+        })()
+      </script>
+    </template>
+  </body>
+</html>

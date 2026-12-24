@@ -1,32 +1,32 @@
 # Spec
 
-GOAL: a Claude Code user wonders which of their own saved notes Claude ever opened, and knows marrow answers it.
-OUTPUT: HyperFrames, 1920 x 1080, 30 fps, 1230 frames = 41.0 s. No voice. The music tells it, with a few words on screen.
-TIME: the score sets every cut. A bar is ten beats, 3.17 s. `score.py` measures the hits in the finished score and writes them to `beats.json`; every cut sits on the frame nearest its hit.
-LOOK: ground `#0a0a0a` with stain dots `#3a0b13`; ink white; accent `#dc1f3a`, stamps `#e8324c`. OpenMono Cond in capitals for lines. OpenMono Kinky for file names and note text. OpenMono Bold for the figure and the stamp. Every tone is square dots on staggered rows, 16 px apart. No glow, no gradients, no blur.
-MOTION: a word that lands on a hit is there on that frame, large, and settles in a few frames. Squeezes speed up into the next hit. Landed words hold still.
+GOAL: someone who uses Claude Code sees that an old note gives a wrong answer, and that marrow has Claude correct the note and prove it with a test.
+OUTPUT: HyperFrames, 1920 x 1080, 60 fps, 2640 frames = 44.0 s. No voice. Made to be followed with the sound off.
+TIME: 120 beats a minute, a bar is 2 s. Every hit has a name and a time in `cues.json`. The score, the picture and the filmed app all read that file, so they can't drift.
+LOOK: ground `#0a0a0a`, white, one red `#dc1f3a`, paper `#f4f1ec`. Anton with torn edges for the big words, OpenMono for what is typed and for file names, the app's own mark. Stamps and labels are torn boxes. Greys are square dots.
+MOTION: a word is there on the frame of its hit, large, and settles within 0.2 s. Stamps shake the frame. No fades between scenes.
 
-| Frame | Cut, s | Hit, s | Scene | On screen |
-|------:|-------:|-------:|-------|-----------|
-| 0 | 0.000 | | said | YOU TOLD CLAUDE |
-| 64 | 2.133 | 2.115 | said | NO DEPLOYS ON A FRIDAY |
-| 159 | 5.300 | 5.290 | said | pressed into a vessel; CLAUDE WROTE IT DOWN |
-| 254 | 8.467 | 8.480 | said | DID IT EVER READ IT AGAIN? The vessel dries, red floods in |
-| 348 | 11.600 | 11.590 | mark | MARROW. WHICH NOTES DOES CLAUDE USE? |
-| 444 | 14.800 | 14.785 | flow | the real Flow page; CLAUDE OPENS A NOTE, BLOOD MOVES. |
-| 539 | 17.967 | 17.965 | flow | NO READS, IT RUNS DRY. |
-| 596 | 19.867 | 19.867 | hush | the music stops. AND FRIDAY? One heartbeat |
-| 634 | 21.133 | 21.140 | twice | the drop: 2x, then READS IN A MONTH over the note's real row |
-| 730 | 24.333 | 24.335 | same | two notes slide together and match |
-| 824 | 27.467 | 27.465 | same | the FIX IT stamp, then the app's real panel |
-| 918 | 30.600 | 30.595 | find | real search, `dshbrd`; SPELL IT BADLY. STILL FOUND. |
-| 1013 | 33.767 | 33.785 | safe | READ-ONLY. NO NETWORK |
-| 1109 | 36.967 | 36.955 | end | the drop lands in the mark; install lines; written in Blood |
+| Second | Scene | On screen |
+|-------:|-------|-----------|
+| 0 | bone | a drop breaks the bone at 1.0 |
+| 2 | old | OLD NOTES, WRONG ANSWERS, one cut through it |
+| 4 | note | the note, the question, the answer; at 8.0 WRONG, it is on for every shop now |
+| 10 | fixes | CLAUDE FIXES ITS OWN MEMORY |
+| 12 | ask | the real app: "what is out of date?"; the page moves; Claude asks back; a click at 17.5 |
+| 18 | work | your code and the app side by side; YOU KEEP WORKING |
+| 22 | test | three questions, the old note and the new; at 28.0 3 OF 3 |
+| 30 | held | the real app: a fix that loses a right answer; HELD BACK; UNDO PUTS IT BACK |
+| 36 | words | ASK SHOW CHECK FIX TEST UNDO, all of it from ONE BOX |
+| 38 | end | the drop lands in the mark; what it does, the address, what is made up |
 
-SOUND: the score below, one heartbeat in the silence, low booms and a ring-out made by `score.py`. -14.6 LUFS, peak -1.8 dBFS.
-BANNED: a voice, glow, blur, particles, a title over a dimmed screenshot, three cards, a typed opener, any claim the README does not make.
+SOUND: all of it is made by `score.py`: no samples, no library, no sounds of Claude Code. Struck bone is the melody, drops and a heart keep time, a crack is the snare, torn paper leads into the cuts, a stamp lands the red labels, and in the split screen your keys are the hats. -14 LUFS, true peak under -1 dBFS.
+BANNED: a voice, glow, blur, gradients, stock music, a title over a dimmed screenshot, real notes or real folder names, any claim the README does not make.
 
-## Music and sounds
+## Made up
 
-- "Five Armies" Kevin MacLeod ([incompetech.com](https://incompetech.com)). Licensed under Creative Commons: By Attribution 4.0, http://creativecommons.org/licenses/by/4.0/. Changed: `score.py` leaves out two bars, cuts to silence before the drop and adds the booms, the heartbeat and the ending. `assets/sound/raw/five-armies.mp3` is the first 46 s of the track. **The license asks for this credit wherever the film is shown.**
-- [Single Heartbeat Clean](https://freesound.org/s/22440/), Freesound, CC0.
+The project `shop`, its notes, the questions and the answers are made up, and the waiting is sped up. The film says so at the end. The app screens are the real app, filmed through the web preview by `record.mjs`; the lines Claude says are written there.
+
+## Type
+
+- Anton, by the Anton Project Authors, SIL Open Font License 1.1 (`assets/fonts/Anton-OFL.txt`). `torn.py` cut it down to the letters used and tore the edges.
+- OpenMono, SIL Open Font License 1.1 (`assets/fonts/OpenMono-OFL.txt`).

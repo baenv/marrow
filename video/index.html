@@ -12,19 +12,20 @@
     </style>
   </head>
   <body>
-    <!-- Every scene starts on a hit of the score, to the frame. score.py prints where they are. -->
-    <div id="root" data-composition-id="main" data-start="0" data-duration="41.0000" data-width="1920" data-height="1080">
-      <div id="said-host" data-composition-id="said" data-composition-src="compositions/said.html" data-start="0.0000" data-duration="11.6000" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
-      <div id="mark-host" data-composition-id="mark" data-composition-src="compositions/mark.html" data-start="11.6000" data-duration="3.2000" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
-      <div id="flow-host" data-composition-id="flow" data-composition-src="compositions/flow.html" data-start="14.8000" data-duration="5.0666" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
-      <div id="hush-host" data-composition-id="hush" data-composition-src="compositions/hush.html" data-start="19.8666" data-duration="1.2666" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
-      <div id="twice-host" data-composition-id="twice" data-composition-src="compositions/twice.html" data-start="21.1333" data-duration="3.2000" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
-      <div id="same-host" data-composition-id="same" data-composition-src="compositions/same.html" data-start="24.3333" data-duration="6.2666" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
-      <div id="find-host" data-composition-id="find" data-composition-src="compositions/find.html" data-start="30.6000" data-duration="3.1666" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
-      <div id="safe-host" data-composition-id="safe" data-composition-src="compositions/safe.html" data-start="33.7666" data-duration="2.8666" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
-      <div id="end-host" data-composition-id="end" data-composition-src="compositions/end.html" data-start="36.6333" data-duration="4.3666" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+    <!-- 120 beats a minute: a beat is half a second, a bar is two. Every time inside a scene comes from cues.json. -->
+    <div id="root" data-composition-id="main" data-start="0" data-duration="44" data-width="1920" data-height="1080">
+      <div id="bone-host" data-composition-id="bone" data-composition-src="compositions/bone.html" data-start="0" data-duration="2" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="old-host" data-composition-id="old" data-composition-src="compositions/old.html" data-start="2" data-duration="2" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="note-host" data-composition-id="note" data-composition-src="compositions/note.html" data-start="4" data-duration="6" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="fixes-host" data-composition-id="fixes" data-composition-src="compositions/fixes.html" data-start="10" data-duration="2" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="ask-host" data-composition-id="ask" data-composition-src="compositions/ask.html" data-start="12" data-duration="6" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="work-host" data-composition-id="work" data-composition-src="compositions/work.html" data-start="18" data-duration="4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="test-host" data-composition-id="test" data-composition-src="compositions/test.html" data-start="22" data-duration="8" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="held-host" data-composition-id="held" data-composition-src="compositions/held.html" data-start="30" data-duration="6" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="words-host" data-composition-id="words" data-composition-src="compositions/words.html" data-start="36" data-duration="2" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="end-host" data-composition-id="end" data-composition-src="compositions/end.html" data-start="38" data-duration="6" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
 
-      <audio id="score" src="assets/sound/score.wav" data-start="0" data-duration="41.0000" data-track-index="10" data-volume="1"></audio>
+      <audio id="score" src="assets/sound/score.wav" data-start="0" data-duration="44" data-track-index="10" data-volume="1"></audio>
     </div>
     <script>
       window.__timelines["main"] = gsap.timeline({ paused: true })

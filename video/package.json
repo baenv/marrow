@@ -5,6 +5,6 @@
   "scripts": {
     "dev": "npx --yes hyperframes@0.10.68 preview",
     "check": "npx --yes hyperframes@0.10.68 check",
-    "render": "npx --yes hyperframes@0.10.68 render"
+    "render": "npx --yes hyperframes@0.10.68 render --fps 60 --quality high"
   }
 }

@@ -2,7 +2,7 @@
 
 <img src="docs/marrow.gif" width="960" alt="marrow: what Claude Code remembers, and whether it uses it. Saved notes run like blood vessels through MEMORY.md to what became of them.">
 
-[try it in your browser](https://marrow.nineheavens.online) · [install](#install) · [use it](#use-it) · [ask Claude](#ask-claude) · [what it can't tell](#what-it-cant-tell)
+[try it in your browser](https://marrow.nineheavens.online) · [the film](docs/intro.mp4) · [install](#install) · [use it](#use-it) · [ask Claude](#ask-claude) · [what it can't tell](#what-it-cant-tell)
 
 </div>
 
@@ -85,4 +85,4 @@ what you ask about one project, or with a note open, can change the notes of tha
 
 [`core/`](core/) reads and judges. [`view/`](view/) draws. [`app/`](app/) is the Mac app. [`web/`](web/) and [`page/`](page/) are the intro page, with made-up notes: `sh page/build.sh`. `blood test` runs the tests.
 
-[MIT](LICENSE). look and halftone after [Blood](https://github.com/anomalyco/blood) ([MIT](page/ui/LICENSE)). type: [OpenMono](page/fonts/OpenMono-OFL.txt) and [Anton](page/fonts/anton-OFL.txt) (OFL). the old film's music: ["Five Armies"](https://incompetech.com) by Kevin MacLeod, cut and mixed ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). not made by Anthropic.
+[MIT](LICENSE). look and halftone after [Blood](https://github.com/anomalyco/blood) ([MIT](page/ui/LICENSE)). type: [OpenMono](page/fonts/OpenMono-OFL.txt) and [Anton](page/fonts/anton-OFL.txt) (OFL). the film's music and sounds are [made by a script](video/score.py). not made by Anthropic.

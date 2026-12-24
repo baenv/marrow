@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <template>
+      <style>
+        @font-face { font-family: Torn; src: url("assets/fonts/Marrow-Torn.ttf"); }
+        @font-face { font-family: Kinky; src: url("assets/fonts/OpenMono-Kinky.ttf"); }
+        @font-face { font-family: Heavy; src: url("assets/fonts/OpenMono-Bold.ttf"); }
+        @font-face { font-family: Mark; src: url("assets/fonts/Marrow-Wordmark.ttf"); }
+        #root { position: absolute; inset: 0; overflow: hidden; background: #0a0a0a; color: #fff; }
+        #root .all { position: absolute; inset: 0; }
+        #root .big { position: absolute; font-family: Torn; line-height: 1; white-space: pre; transform-origin: 0 0; }
+        #root .big span { display: inline-block; }
+        #root .code { position: absolute; font-family: Kinky; white-space: pre; }
+        #root .bold { position: absolute; font-family: Heavy; white-space: pre; }
+        #root .plate { position: absolute; background: #dc1f3a; color: #0a0a0a; }
+        #old-ground { background: #dc1f3a; color: #0a0a0a; }
+        #old-half-a, #old-half-b { position: absolute; inset: 0; }
+        #old-half-a { clip-path: polygon(0 0, 1920px 0, 1920px 622px, 0 838px); }
+        #old-half-b { clip-path: polygon(0 838px, 1920px 622px, 1920px 1080px, 0 1080px); }
+        #root .old-one { left: 60px; top: 34px; font-size: 466px; transform: scaleY(1.16); }
+        #root .old-two { left: 60px; top: 549px; font-size: 281px; transform: scaleY(1.72); }
+        #root .old-w2, #root .old-w3 { opacity: 0; }
+      </style>
+      <div id="root" data-composition-id="old" data-start="0" data-duration="2" data-width="1920" data-height="1080">
+        <div id="old-ground" class="all">
+          <div id="old-half-a"><div class="big old-one"><span class="old-w1">OLD</span> <span class="old-w2">NOTES</span></div><div class="big old-two"><span class="old-w3">WRONG ANSWERS</span></div></div>
+          <div id="old-half-b" data-layout-allow-overlap data-layout-allow-occlusion><div class="big old-one"><span class="old-w1">OLD</span> <span class="old-w2">NOTES</span></div><div class="big old-two"><span class="old-w3">WRONG ANSWERS</span></div></div>
+        </div>
+      </div>
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true }), el = id => document.getElementById(id), CUE = Ink.CUES
+          const at = t => t - CUE.old
+          tl.set(".old-w2", { opacity: 1 }, 0.25)
+          tl.set(".old-w3", { opacity: 1 }, at(CUE.wrong_answers))
+          // One cut, and the two halves slide apart along it.
+          const cut = at(CUE.slice) - 1 / 60
+          tl.fromTo("#old-half-a", { x: 0, y: 0 }, { x: 56, y: -20, duration: 0.09, ease: "power4.out", immediateRender: false }, cut)
+          tl.fromTo("#old-half-b", { x: 0, y: 0 }, { x: -56, y: 20, duration: 0.09, ease: "power4.out", immediateRender: false }, cut)
+          tl.to("#old-half-a", { x: 74, y: -27, duration: 0.41, ease: "none" }, cut + 0.09)
+          tl.to("#old-half-b", { x: -74, y: 27, duration: 0.41, ease: "none" }, cut + 0.09)
+          window.__timelines["old"] = tl
+        })()
+      </script>
+    </template>
+  </body>
+</html>

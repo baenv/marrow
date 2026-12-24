@@ -3,45 +3,55 @@
   <body>
     <template>
       <style>
-        @font-face { font-family: Cond; src: url("assets/fonts/OpenMono-Cond.ttf"); }
+        @font-face { font-family: Torn; src: url("assets/fonts/Marrow-Torn.ttf"); }
         @font-face { font-family: Kinky; src: url("assets/fonts/OpenMono-Kinky.ttf"); }
         @font-face { font-family: Heavy; src: url("assets/fonts/OpenMono-Bold.ttf"); }
         @font-face { font-family: Mark; src: url("assets/fonts/Marrow-Wordmark.ttf"); }
         #root { position: absolute; inset: 0; overflow: hidden; background: #0a0a0a; color: #fff; }
-        #root canvas { position: absolute; left: 0; top: 0; }
-        #root .group { position: absolute; inset: 0; }
-        #root .line { position: absolute; left: 78px; font-family: Cond; line-height: 0.69; white-space: pre; }
-        #root .line span { display: inline-block; transform-origin: 50% 100%; -webkit-text-stroke: 0.018em currentColor; }
-        #root .red { color: #dc1f3a; }
+        #root .all { position: absolute; inset: 0; }
+        #root .big { position: absolute; font-family: Torn; line-height: 1; white-space: pre; transform-origin: 0 0; }
+        #root .big span { display: inline-block; }
         #root .code { position: absolute; font-family: Kinky; white-space: pre; }
-        #end-name { position: absolute; left: 97px; top: 150px; font: 424px/1 Mark; color: #dc1f3a; white-space: pre; }
-        #end-name span { display: inline-block; }
-        #end-cmd { left: 100px; top: 700px; font-size: 64px; line-height: 104px; }
-        #end-by { left: 100px; top: 936px; font-size: 48px; line-height: 1; color: #a8a8a8; }
+        #root .bold { position: absolute; font-family: Heavy; white-space: pre; }
+        #root .plate { position: absolute; background: #dc1f3a; color: #0a0a0a; }
+        #end-drop { position: absolute; left: 118px; top: 210px; font: 430px/1 Mark; color: #dc1f3a; transform-origin: 150px 260px; }
+        #end-name { position: absolute; left: 410px; top: 210px; font: 430px/1 Mark; color: #dc1f3a; }
+        #end-line { left: 124px; top: 700px; font-size: 58px; line-height: 1; }
+        #end-line span { display: inline-block; position: relative; margin: 0 6px; padding: 8px 20px 10px; background: #dc1f3a; color: #0a0a0a; font-family: Heavy; }
+        #end-url { left: 124px; top: 812px; font-size: 52px; line-height: 1; color: #ef3b53; }
+        #end-fine { left: 124px; top: 922px; font-size: 32px; line-height: 46px; color: #8a8a8a; }
+        #end-blood { position: absolute; left: 0; top: 0; }
+        #end-line, #end-url, #end-fine { opacity: 0; }
       </style>
-      <div id="root" data-composition-id="end" data-start="0" data-duration="4.3666" data-width="1920" data-height="1080">
-        <canvas id="end-stain" width="1920" height="1080"></canvas>
-        <div id="end-name"><span id="end-drop">.</span><span id="end-word">MARROW</span></div>
-        <div id="end-cmd" class="code"><div>git clone https://github.com/baenv/marrow</div><div>cd marrow &amp;&amp; sh install.sh</div></div>
-        <div id="end-by" class="code">written in Blood</div>
+      <div id="root" data-composition-id="end" data-start="0" data-duration="6" data-width="1920" data-height="1080">
+        <canvas id="end-blood" width="1920" height="1080"></canvas>
+        <div id="end-drop" data-layout-allow-overflow>.</div>
+        <div id="end-name">MARROW</div>
+        <div id="end-line" class="code">Claude checks, corrects and <span id="end-tests">TESTS</span> its own notes</div>
+        <div id="end-url" class="bold">marrow.nineheavens.online</div>
+        <div id="end-fine" class="code">for Mac, with the Claude Code you already have.
+the notes and answers in this film are made up, and sped up.</div>
       </div>
       <script>
         (() => {
-          const tl = gsap.timeline({ paused: true })
-          const el = id => document.getElementById(id)
-          // The drop falls through the last silence and lands on the last hit.
-          const HIT = 0.3333
-          tl.fromTo("#end-drop", { y: -760, scaleY: 1.35 }, { y: 0, scaleY: 1.35, duration: HIT, ease: "power2.in" }, 0)
-          tl.fromTo("#end-drop", { scaleY: 0.7 }, { scaleY: 1, duration: 0.4, ease: "power3.out", immediateRender: false }, HIT)
-          tl.fromTo("#end-word", { clipPath: "inset(0% 100% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.12, ease: "none" }, HIT)
-          tl.fromTo("#end-cmd", { clipPath: "inset(0% 100% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.5, ease: "power2.out" }, HIT + 0.9516)
-          tl.fromTo("#end-by", { opacity: 0 }, { opacity: 1, duration: 0.1, ease: "none" }, HIT + 1.586)
-          // The blow throws dots out from the drop, and leaves the stain.
-          Ink.paint(tl, el("end-stain"), 4.3666, (ctx, t) => {
-            if (t < HIT) return
-            Ink.stain(ctx, 0, 0, 900, 620)
-            const out = (t - HIT) / 0.7
-            if (out < 1) Ink.dots(ctx, [0, 0, 1920, 1080], 24, (x, y) => [0.9 * (1 - out) * Math.exp(-(((Math.hypot(x - 230, y - 360) - 2300 * (1 - (1 - out) ** 2)) / 190) ** 2)), Ink.RED])
+          const tl = gsap.timeline({ paused: true }), el = id => document.getElementById(id), CUE = Ink.CUES
+          const land = CUE.land - 38
+          Ink.tear(el("end-tests"), 214, 76, 51, 6)
+          // It falls as a drop does, squashes on the hit, and the name bleeds out of it.
+          tl.fromTo("#end-drop", { y: -900, scaleY: 1.5, scaleX: 0.8 }, { y: 0, duration: 0.42, ease: "power2.in" }, land - 0.42)
+          tl.to("#end-drop", { scaleY: 0.72, scaleX: 1.22, duration: 0.05, ease: "power2.out" }, land)
+          tl.to("#end-drop", { scaleY: 1, scaleX: 1, duration: 0.42, ease: "elastic.out(1, 0.45)" }, land + 0.05)
+          tl.fromTo("#end-name", { clipPath: "inset(0% 100% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.26, ease: "power4.out" }, land + 0.04)
+          tl.set("#end-line", { opacity: 1 }, 1); tl.fromTo("#end-line", { clipPath: "inset(-20% 100% -20% 0%)" }, { clipPath: "inset(-20% 0% -20% 0%)", duration: 0.5, ease: "power2.out" }, 1)
+          tl.set("#end-url, #end-fine", { opacity: 1 }, CUE.url - 38)
+          const r = Ink.dice(12), bits = Array.from({ length: 70 }, () => ({ a: -Math.PI * r(), v: 420 + 1500 * r() * r(), s: 5 + 26 * r() ** 3, d: r() }))
+          Ink.paint(tl, el("end-blood"), 6, (ctx, t) => {
+            const u = t - land; if (u < 0 || u > 1.6) return
+            for (const b of bits) {
+              const w = b.v * (1 - Math.exp(-u * 2.6)) / 2.6, x = 268 + Math.cos(b.a) * w * 1.5, y = 560 + Math.sin(b.a) * w * 0.9 + 900 * u * u
+              if (y > 1100) continue
+              Ink.dots(ctx, [x - b.s, y - b.s, b.s * 2, b.s * 2], 6, (px, py) => Math.hypot(px - x, py - y) < b.s ? [1, Ink.RED] : null)
+            }
           })
           window.__timelines["end"] = tl
         })()

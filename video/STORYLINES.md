@@ -1,23 +1,22 @@
 # Storylines
 
-Three films were sketched. The first was built, twice: once with a voice, now with music.
+The film is about one thing: Claude can now check, correct and test its own notes. Three films were sketched. The first was built.
 
-## 1. One note (built)
+## 1. The wrong note (built)
 
-Device: one object, followed. Form: every shot hands its object to the next.
-You tell Claude one rule. The sentence is pressed into a line, the line is a vessel, the vessel leads into the real app, and the app gives that one note its verdict.
-First two seconds: YOU TOLD CLAUDE fills the frame, then NO DEPLOYS ON A FRIDAY lands on the first hit.
-Look: `#0a0a0a`, white and one red, OpenMono, halftone squares.
-Sound: orchestra and drums, no voice. The question AND FRIDAY? sits in the one silence, and the answer lands on the drop.
+Device: one note, followed from the wrong answer it causes to the fix, and back again. Form: hard cuts on the beat, big torn words, then the real app.
+A note says the new checkout is on for staff and Canada only. You ask "can I delete the old checkout now?", and Claude answers from it, wrongly. You ask marrow what is out of date. Claude asks back, you click, you go on coding. The same three questions are answered with the old note and the new: 1 of 3, then 3 of 3. A later fix loses a right answer and is held back. Undo.
+First two seconds: a bone in the dark, a drop falls, and it breaks open on red marrow.
+Look: black, white, one red, torn Anton, halftone. Sound: made for it out of bone, drops, paper and a heart.
 
-## 2. The month
+## 2. The night shift
 
-Device: a number lands. Form: one frame that rebuilds.
-The app's replay runs 32 days. Each beat is a day, and notes light or stay grey. At the end the count of never read notes is the only thing left.
-Look: the Flow page, full frame. Sound: heartbeat only, no voice.
+Device: a clock. Form: one screen, split.
+Left, your editor, all day. Right, marrow, the same day: each note Claude settles while you work is a drop that lands. At six the left side has a feature and the right side has no FIX left.
+Look: two real windows, no type. Sound: keys and drops only.
 
-## 3. The autopsy (the bold one)
+## 3. The exam (the bold one)
 
-Device: the object is the explanation. Form: a flight through one world.
-MEMORY.md lies open like a body. The camera goes in through the index, down a live vessel, then down a dead one, and finds the note nobody opened.
-Look: 3D halftone vessels. Sound: a monitor that flatlines.
+Device: a test paper. Form: one sheet of paper, never cut.
+Claude sits the same exam twice. The camera follows the pen over the wrong answers, the sheet is torn off, and the second sheet fills in right. The verdict is the last mark.
+Look: paper, one red pen. Sound: a pen, a clock, one breath.
