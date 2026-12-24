@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hemoji: emoji that bleed</title>
-<meta name="description" content="A free set of icons drawn in blood: hearts, bones, tools and the memes everyone knows. SVG, PNG and beating GIFs.">
+<meta name="description" content="A free set of icons drawn in blood: the emoji and memes everyone knows, hearts, bones and tools. SVG, PNG and beating GIFs.">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23dc1f3a' d='M8 0c2 4 5 6.5 5 10a5 5 0 0 1-10 0C3 6.5 6 4 8 0z'/%3E%3C/svg%3E">
 <style>
@@ -68,7 +68,7 @@ import { icons, fromApp, letters } from './hemoji/icons.js'
 import { svg, pixels } from './hemoji/print.js'
 
 const all = [...icons, ...fromApp(cuts)], $ = s => document.querySelector(s)
-const KINDS = { meme: 'Memes', blood: 'Blood and bones', work: 'Work', marrow: 'From the app' }
+const KINDS = { meme: 'Memes', famous: 'Famous emoji', blood: 'Blood and bones', work: 'Work', marrow: 'From the app' }
 const FRAMES = 25, still = matchMedia('(prefers-reduced-motion: reduce)')
 
 // Every canvas on show is printed 12.5 times a second, from frames kept once made.
