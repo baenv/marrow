@@ -75,6 +75,26 @@ fn breaks(s: str, cols: u64) -> Vec<(u64, u64)> {
 
 fn wrap(s: str, cols: u64) -> Vec<str> { [s[c.0..c.1].clone() for c in breaks(s, cols)] }
 
+/// The name of a folder in lines of at most `cols` characters, broken after a hyphen, a dot, `_` or a space if it can be.
+fn name_lines(s: str, cols: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let (start, gap, n): (u64, u64, u64) = (0, 0, 0)
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if (b & 0xC0) == 0x80 { continue }
+        if n >= cols {
+            let cut = if gap > start { gap } else { i }
+            out.push(s[start..cut].clone())
+            start = cut
+            n = cells(s[start..i].clone())
+        }
+        n += 1
+        if b == '-' || b == '.' || b == '_' || b == ' ' { gap = i + 1 }
+    }
+    if start < s.len() { out.push(s[start..s.len()].clone()) }
+    out
+}
+
 priv fn slab(mut c: ui.canvas.Ctx, x0: f32, x1: f32, y0: f32, y1: f32, ink: ui.Color) {
     let y = (y0 + y1) * 0.5
     c.line(ui.canvas.Pt.new(x0, y), ui.canvas.Pt.new(x1, y), ui.canvas.StrokeStyle { width: y1 - y0, ink })

@@ -14,6 +14,8 @@ pub fn folder_of(path: str) -> str {
     for i in 0..path.len() {
         let b = path.byte(i)
         if (b & 0xC0) == 0x80 { continue }
+        // JavaScript counts letters past U+FFFF as two.
+        if b >= 0xF0 { out.push("--"); continue }
         let kept = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
         if kept { out.push(path[i..i + 1]) } else { out.push("-") }
     }
@@ -29,12 +31,38 @@ priv fn Library.path_name(lib: Library, folder: str) -> str {
     if from < rest.len() { rest[from..rest.len()].clone() } else { folder.clone() }
 }
 
+/// The library without the projects whose folder is gone: what goes on screen.
+pub fn Library.present(lib: Library) -> Library {
+    let out = lib.clone()
+    out.projects = []
+    out.notes = []
+    let to: Vec<u64> = []
+    for p in lib.projects {
+        to.push(out.projects.len())
+        if !p.gone { out.projects.push(p.clone()) }
+    }
+    for n in lib.notes {
+        if lib.projects[n.project].gone { continue }
+        let kept = n.clone()
+        kept.project = to[n.project]
+        out.notes.push(move kept)
+    }
+    out
+}
+
+priv fn Library.label(lib: Library, p: u64) -> str {
+    if lib.projects[p].called.len() > 0 { lib.projects[p].called.clone() }
+    else if lib.projects[p].short.len() > 0 { lib.projects[p].short.clone() }
+    else { lib.path_name(lib.projects[p].folder) }
+}
+
 /// Names each project after its folder, and two of the same name after their paths.
 priv fn Library.name_projects(mut lib: Library) {
-    for p in 0..lib.projects.len() {
+    let labels: Vec<str> = [lib.label(p) for p in 0..lib.projects.len()]
+    for p in 0..labels.len() {
         let twin = false
-        for q in 0..lib.projects.len() { if q != p && lib.projects[p].called.len() > 0 && lib.projects[q].called == lib.projects[p].called { twin = true } }
-        lib.projects[p].name = if twin || lib.projects[p].called.len() == 0 { lib.path_name(lib.projects[p].folder) } else { lib.projects[p].called.clone() }
+        for q in 0..labels.len() { if q != p && labels[q] == labels[p] { twin = true } }
+        lib.projects[p].name = if twin { lib.path_name(lib.projects[p].folder) } else { labels[p].clone() }
     }
 }
 

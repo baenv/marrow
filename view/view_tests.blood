@@ -141,6 +141,13 @@ test "text breaks after spaces, and inside a long word" {
     assert fold("ĐẶT Hàng") == "ĐẶt hàng"
 }
 
+test "a long project name takes more lines and loses nothing" {
+    assert name_lines("notebooks", 19) == ["notebooks"]
+    assert name_lines("storefront-apps-checkout", 19) == ["storefront-apps-", "checkout"]
+    assert name_lines("abcdefghij", 4) == ["abcd", "efgh", "ij"]
+    assert name_lines("dự-án-trò-chơi", 6) == ["dự-án-", "trò-", "chơi"]
+}
+
 test "the flow keeps beating until you leave it" {
     let (w, s) = window(1180.0)
     let sh = ui.FakeShell {}

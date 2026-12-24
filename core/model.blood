@@ -51,6 +51,10 @@ pub struct Project {
     pub name: str
     /// The folder a session ran in, from a log or from the history. Empty when neither says.
     pub called: str = ""
+    /// The folder's name as found on disk, for when `called` is empty. Empty when it isn't known either.
+    pub short: str = ""
+    /// The folder is no longer on disk, so Claude can't load these notes. They stay in the history only.
+    pub gone: bool = false
     pub sessions: u64 = 0
 }
 

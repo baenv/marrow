@@ -47,6 +47,26 @@ test "scan reads notes, folders of notes, sessions and helpers" {
     }
 }
 
+test "a project is named after its folder on disk, and hidden when that is gone" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        for d in ["/h/work/game-maker/Pel.six", "/h/work/one/api", "/h/work/two/api", "/h/Documents/a"] { std.sys.Fs.make_dir_all(d)? }
+        // macOS guards Documents, so the last one can't be told.
+        for f in ["-h-work-game-maker-pel-six", "-h-work-game-maker-gone", "-h-work-one-api", "-h-work-two-api", "-h-Documents-lost"] { put("$ROOT/$f/memory/MEMORY.md", "")? }
+        let lib = scan(at())
+        let seen = lib.present()
+        assert lib.projects.len() == 5 && seen.projects.len() == 4 && seen.notes.len() == 4
+        let want: [(str, str); 4] = [("-h-work-game-maker-pel-six", "Pel.six"), ("-h-work-one-api", "work-one-api"), ("-h-work-two-api", "work-two-api"), ("-h-Documents-lost", "Documents-lost")]
+        for w in want {
+            let p = seen.projects.find_index({ p => p.folder == w.0 }) ?? 99
+            assert seen.projects[p].name == w.1
+            assert seen.notes.count { n => n.project == p && n.id.starts_with(w.0) } == 1
+        }
+        // Hidden, but the history keeps it.
+        save(lib, at())?
+        assert read_text(at().history).contains("game-maker-gone")
+    }
+}
+
 test "an empty home has no notes, and settings fall back" {
     provide { std.sys.MemFs, std.sys.Clock.Test } {
         let lib = scan(at())

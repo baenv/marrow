@@ -45,6 +45,7 @@ Claude Code deletes its logs after 30 days. open marrow once a month to keep the
 - whether two notes contradict each other. it finds notes that repeat.
 - reads by a shell command that changes folder first.
 - whether auto memory was off. it counts one load of `MEMORY.md` for each session.
+- notes of a project whose folder moved or went: they're hidden, because Claude can't load them there.
 - anything about CLAUDE.md, subagent memory or `autoMemoryDirectory`.
 
 ## the numbers

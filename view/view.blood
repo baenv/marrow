@@ -447,13 +447,17 @@ priv fn sidebar(mut v: ui.View<Msg>, s: State, p: Look) {
                     let k: u64 = 0
                     for j in 0..s.lib.notes.len() { if (i == 0 || s.lib.notes[j].project + 1 == i) && s.passes(j) && !(s.lib.notes[j].advice is .Gone) { k += 1 } }
                     if k == 0 && i != 0 && !here { continue }
-                    v.stack_ix(i, ui.Box { w: .Fixed(w - 6.0), h: .Fixed(28.0) }) { mut v =>
+                    // A name is never cut: its end is what tells it from the others.
+                    let lines = name_lines(name, ((w - 66.0) / (13.0 * EM)).to_u64())
+                    v.stack_ix(i, ui.Box { w: .Fixed(w - 6.0), h: .Fixed(9.0 + 19.0 * std.num.max(lines.len(), 1).to_f32()) }) { mut v =>
                         let near = v.is_hovered(v.scope_id().child("b"))
                         hit(mut v, "$name, $k", ui.Style { bg: .Some(ui.Color.clear()) }, here, .Project(i))
                         v.row("f", ui.Box { h: .Fill, align: .Center }) { mut v =>
                             v.decorative()
                             v.row("m", ui.Box { w: .Fixed(16.0) }) { mut v => if here { word(mut v, "t", "▸", 13.0, TEXT, p.red) } }
-                            line(mut v, "t", name, w - 66.0, 13.0, TEXT, if here || near { p.text } else { p.dim })
+                            v.col("t", ui.Box { w: .Hug }) { mut v =>
+                                for l in 0..lines.len() { word(mut v, "l${l}", lines[l], 13.0, TEXT, if here || near { p.text } else { p.dim }) }
+                            }
                             v.space()
                             word(mut v, "k", "$k", 12.5, TEXT, if here { p.text } else { p.faint })
                         }

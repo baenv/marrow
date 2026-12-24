@@ -36,9 +36,9 @@ priv fn font_dir() -> str needs { std.sys.Process, std.sys.Fs } {
     ""
 }
 
-/// `ui.run` with marrow's own fonts. Given `at`, a second thread follows Claude's files there.
+/// `ui.run` with marrow's own fonts. Given `at`, a second thread follows Claude's files there, from `known` on.
 /// 2 when no window opens.
-priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Clock } {
+priv fn window(move state: marrow.view.State, fonts: str, known: marrow.Library, at: Option<Places>) -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Clock } {
     let sh = ui.Window.open(1240.0, 800.0, "marrow", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -46,7 +46,6 @@ priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) ->
     let scene = ui.Scene.new<marrow.view.Msg>(1240.0, 800.0)
     if at is .None { sh.run_with(mut scene, mut state, 16, marrow.view.draw, marrow.view.on); return 0 }
     let from = at ?? return 0
-    let known = state.lib.clone()
     let mail = std.hot.box_new_shared<Mail>(Mail {})
     let desk = Desk { page: move state, mail }
     desk.page.live = true
@@ -95,8 +94,8 @@ pub fn main() -> u8 {
             real = .Some(at)
             found
         }
-        if has && args[0] == "--text" { out(report(lib)); return 0 }
-        let code = window(marrow.view.State { lib: move lib, bar: 20.0 }, font_dir(), real)
+        if has && args[0] == "--text" { out(report(lib.present())); return 0 }
+        let code = window(marrow.view.State { lib: lib.present(), bar: 20.0 }, font_dir(), lib, real)
         if code != 0 { std.sys.Stdio.eprintln("marrow: couldn't open a window. marrow --text prints the same notes here.") }
         code
     }
