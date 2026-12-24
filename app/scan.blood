@@ -46,21 +46,21 @@ priv fn add_notes(mut lib: marrow.Library, project: u64, dir: str, sub: str) nee
     }
 }
 
-priv fn add_logs(mut lib: marrow.Library, project: u64, dir: str, helper: bool, mut buf: std.bytes.Bytes) needs { std.sys.Fs } {
+/// A log to read, and how long it is.
+struct Log { project: u64, path: str, session: str, helper: bool, len: u64 }
+
+priv fn find_logs(mut logs: Vec<Log>, project: u64, dir: str, helper: bool) needs { std.sys.Fs } {
     for e in listed(dir) {
         let path = "$dir/${e.name}"
         if e.kind is .Dir {
-            if e.name == "subagents" { add_logs(mut lib, project, path, true, mut buf) }
-            else if e.name != "memory" && !helper && listed("$path/subagents").len() > 0 { add_logs(mut lib, project, "$path/subagents", true, mut buf) }
+            if e.name == "subagents" { find_logs(mut logs, project, path, true) }
+            else if e.name != "memory" && !helper && listed("$path/subagents").len() > 0 { find_logs(mut logs, project, "$path/subagents", true) }
             continue
         }
         if !(e.kind is .File) || !e.name.ends_with(".jsonl") { continue }
         let st = std.sys.Fs.stat(path) ?? continue
         if st.len > MAX_LOG { continue }
-        buf.clear()
-        std.sys.Fs.read_into(path, mut buf) ?? continue
-        let session = std.text.strip_suffix(e.name, ".jsonl") ?? e.name.clone()
-        lib.add_log(project, marrow.read_log(buf.view_of(), session), session, helper)
+        logs.push(Log { project, path, session: std.text.strip_suffix(e.name, ".jsonl") ?? e.name.clone(), helper, len: st.len })
     }
 }
 
@@ -113,8 +113,14 @@ priv fn place(mut lib: marrow.Library, p: u64) needs { std.sys.Fs } {
     } else if found.len() == 0 && !unsure { lib.projects[p].gone = true }
 }
 
-/// Everything marrow knows. Notes go in first, so that logs of any project can point at them.
+/// Everything marrow knows.
 pub fn scan(at: Places) -> marrow.Library needs { std.sys.Fs, std.sys.Clock } {
+    scan_while(at, |_: marrow.view.Reading| true) ?? marrow.Library.new(0)
+}
+
+/// `scan`, telling `heard` how far it is before each log. `.None` when `heard` says to stop.
+/// Notes go in first, so that logs of any project can point at them.
+pub fn scan_while(at: Places, heard: |marrow.view.Reading| -> bool) -> Option<marrow.Library> needs { std.sys.Fs, std.sys.Clock } {
     let now = std.sys.Clock.wall().ns / 1_000_000_000
     let lib = marrow.Library.new(now)
     lib.offset = std.sys.Clock.zone_offset(std.time.Timestamp { ns: now * 1_000_000_000 }) ?? 0
@@ -127,11 +133,22 @@ pub fn scan(at: Places) -> marrow.Library needs { std.sys.Fs, std.sys.Clock } {
         add_notes(mut lib, p, "$root/$f/memory", "")
     }
     let buf = std.bytes.Bytes.new()
-    for i in 0..folders.len() { add_logs(mut lib, i, "$root/${folders[i]}", false, mut buf) }
+    let logs: Vec<Log> = []
+    for i in 0..folders.len() { find_logs(mut logs, i, "$root/${folders[i]}", false) }
+    let (all, done): (u64, u64) = (0, 0)
+    for l in logs { all += l.len }
+    for i in 0..logs.len() {
+        let l: view Log = logs[i]
+        if !heard(marrow.view.Reading { log: i + 1, logs: logs.len(), share: done.to_f32() / std.num.max(all, 1).to_f32() }) { return .None }
+        done += l.len
+        buf.clear()
+        std.sys.Fs.read_into(l.path, mut buf) ?? continue
+        lib.add_log(l.project, marrow.read_log(buf.view_of(), l.session), l.session, l.helper)
+    }
     lib.add_history(marrow.read_history(read_text(at.history)))
     for i in 0..lib.projects.len() { place(mut lib, i) }
     lib.finish()
-    lib
+    .Some(move lib)
 }
 
 /// Saves the history in a folder only this user can open.

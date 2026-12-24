@@ -150,23 +150,27 @@ fn brush(mut v: ui.View<Msg>, key: str, w: f32, drawn: f32, p: Look) {
     }
 }
 
-const STAIN_BAND: f32 = 30.0
+/// Five rows of dots, which one canvas can hold.
+const STAIN_BAND: f32 = 25.0
 
-/// A stain soaking down from the top left corner, printed as a coarse screen.
-fn stain(mut v: ui.View<Msg>, w: f32, h: f32, p: Look) {
+/// A stain soaking down from the top left corner, never quite still, printed as a coarse screen.
+fn stain(mut v: ui.View<Msg>, w: f32, h: f32, beat: u64, p: Look) {
+    // Its edge creeps, a step every few frames.
+    let phase = (beat / 9) % 160
+    let creep = 1.2 + 1.2 * std.f32.sin(phase.to_f32() * 0.0392699)
     let bands = (h / STAIN_BAND).to_u64()
-    v.col_rev("stain", 1 | ((w * 4.0).to_u64() << 1), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+    v.col_rev("stain", 1 | ((w * 4.0).to_u64() << 1) | (phase << 20), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         for b in 0..bands {
             v.col_ix(b, ui.Box { w: .Fixed(w), h: .Fixed(STAIN_BAND) }) { mut v =>
                 v.canvas_static("c", ui.Size { w, h: STAIN_BAND }) { mut c =>
                     let cols = (w / 5.0).to_u64()
-                    for r in 0..6u64 {
-                        let row = b * 6 + r
+                    for r in 0..5u64 {
+                        let row = b * 5 + r
                         for i in 0..cols {
                             let x = (i.to_f32() + (if row % 2 == 0 { 0.25 } else { 0.75 })) * 5.0
                             let y = row.to_f32() * 5.0 + 2.5
                             let away = std.f32.sqrt(x * x / (w * w) + y * y / (h * h))
-                            let wet = (1.0 - away) * (0.35 + 1.1 * mist(x / 46.0 + 2.0, y / 62.0 + 5.0)) - 0.12
+                            let wet = (1.0 - away) * (0.35 + 1.1 * mist(x / 46.0 + 2.0, y / 62.0 + 5.0 + creep)) - 0.12
                             if wet > 0.05 { dot(mut c, x, y - b.to_f32() * STAIN_BAND, 2.4 * std.f32.sqrt(ui.clamp01(wet)), p.stain) }
                         }
                     }

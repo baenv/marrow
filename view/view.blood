@@ -5,8 +5,8 @@ namespace marrow.view
 @derive(Copy, Eq) pub enum Page { Notes, Flow }
 
 /// `Look` goes to the list with a filter on; `Replay` starts or stops it; `Frame` moves the ink on.
-/// `Listen` comes back while the app follows the logs. `Find` and `Kind` narrow every page, `Seek` goes to the search box; `Whole` and `Log` unfold the panel.
-@derive(Eq) pub enum Msg { Project(u64), Show(Tab), Look(Tab), Go(Page), Open(u64), Close, Replay, Frame, Find(str), Kind(Option<marrow.Kind>), Seek, Whole, Log, Clear, Via(marrow.Act), Listen, Draft(str), Send, Resolve(u64), Stop(u64), Undo(u64), Talk, Ask, Proof(u64), Write(u64), Pick(u64, u64, u64), Reply(u64), Only(marrow.Advice) }
+/// `Skip` ends the welcome. `Listen` comes back while the app follows the logs. `Find` and `Kind` narrow every page, `Seek` goes to the search box; `Whole` and `Log` unfold the panel.
+@derive(Eq) pub enum Msg { Project(u64), Show(Tab), Look(Tab), Go(Page), Open(u64), Close, Replay, Frame, Find(str), Kind(Option<marrow.Kind>), Seek, Whole, Log, Clear, Via(marrow.Act), Listen, Draft(str), Send, Resolve(u64), Stop(u64), Undo(u64), Talk, Ask, Proof(u64), Write(u64), Pick(u64, u64, u64), Reply(u64), Only(marrow.Advice), Skip }
 
 pub struct State {
     pub lib: marrow.Library
@@ -33,6 +33,23 @@ pub struct State {
     /// Frames since the last page, filter or note was chosen.
     pub age: u64 = REST
     pub moving: bool = false
+    /// The page is never still: `beat` counts frames for as long as it moves. `lively` is more than that, and needs every frame.
+    pub beat: u64 = 0
+    pub lively: bool = false
+    /// How far the parts of the page have come in, in frames. Those due before `from` were there already.
+    /// `back` is a return from a note, which only a narrow window shows as a new page.
+    pub seen: u64 = SEATED
+    pub from: u64 = 0
+    pub back: bool = false
+    /// The same for the open note's parts.
+    pub opened: u64 = REST
+    /// The frame the welcome is on, how far its vein has filled, and the frames since it began to fade.
+    pub welcome: Option<u64> = .None
+    pub filled: f32 = 0.0
+    pub leaving: u64 = 0
+    /// False while the logs are being read, and how far that is.
+    pub ready: bool = true
+    pub reading: Reading = Reading {}
     /// Frames since the flow was opened. It drives the pulse.
     pub tick: u64 = 0
     /// The app follows the logs. `fresh` is what it just heard, `news` the last of it.
@@ -58,6 +75,8 @@ pub const MARK: u8 = 19
 pub const FACES: [(u8, str); 4] = [(16, "OpenMono-Kinky.ttf"), (17, "OpenMono-Bold.ttf"), (18, "OpenMono-Cond.ttf"), (19, "Marrow-Wordmark.ttf")]
 
 const FRAME: std.time.Duration = std.time.Duration { ns: 16_000_000 }
+/// At rest the page only breathes, and that takes one frame in three.
+const SLOW: u64 = 3
 const REST: u64 = 44
 const TABS: [(Tab, str); 5] = [(Tab.All, "all"), (Tab.Used, "used"), (Tab.Unused, "never used"), (Tab.Care, "needs care"), (Tab.Gone, "gone")]
 const SIDE: f32 = 244.0
@@ -140,6 +159,11 @@ fn drop(mut v: ui.View<Msg>, rev: u64, d: Drop, p: Look) {
     let from = HALF - std.num.min(reach, HALF)
     let to = HALF + std.num.min(reach, HALF) + 1
     v.stack("drop", ui.Box { w: .Fixed(d.w), h: .Fixed(d.h) }) { mut v =>
+        if !(d.shape is .Drop) {
+            v.col_rev("cut", rev, ui.Box { w: .Fixed(d.w), h: .Fixed(d.h) }) { mut v => v.canvas_static("c", ui.Size { w: d.w, h: d.h }) { mut c => engrave(mut c, d, p) } }
+            // Only the ring of a strike is left to print.
+            if d.hit <= 0.02 { return }
+        }
         for half in 0..2u64 {
             v.col_rev("ink${half}", rev, ui.Box { w: .Fixed(d.w), h: .Fixed(d.h) }) { mut v =>
                 v.canvas_static("c", ui.Size { w: d.w, h: d.h }) { mut c => print(mut c, d, if half == 0 { from } else { HALF }, if half == 0 { HALF } else { to }, p) }
@@ -151,11 +175,17 @@ fn drop(mut v: ui.View<Msg>, rev: u64, d: Drop, p: Look) {
 /// 1 just after a choice, then a quick fade.
 fn State.ringing(s: State) -> f32 { if s.still || s.age >= REST { 0.0 } else { std.f32.exp(0.0 - s.age.to_f32() / 9.0) } }
 
+/// How hard the heart of the `rank`th thing on the page knocks now, from 0 to 7, with a knock every `every` frames.
+/// Each comes a little after the one above it, so a beat rolls down the page.
+fn State.knock(s: State, rank: u64, every: u64) -> u64 {
+    if s.still { 0 } else { (thump((s.beat + BEAT * 8 - (rank * 5) % BEAT) % every) * 7.0).to_u64() }
+}
+
 /// How much of a brush stroke is down.
 fn State.drawn(s: State) -> f32 { if s.still { 1.0 } else { ease((s.age.to_f32() + 2.0) / 14.0) } }
 
-fn empty(mut v: ui.View<Msg>, words: str, h: f32, p: Look) {
-    v.col("empty", ui.Box { h: .Fixed(h), align: .Center, justify: .Center, gap: 14.0 }) { mut v =>
+fn empty(mut v: ui.View<Msg>, words: str, h: f32, st: ui.StyleId, p: Look) {
+    v.col("empty", ui.Box { style: st, h: .Fixed(h), align: .Center, justify: .Center, gap: 14.0 }) { mut v =>
         drop(mut v, 1, Drop { shape: .Drop, lit: false, near: false, dots: 9.0, pitch: 4.0, w: 84.0, h: 84.0 }, p)
         let lines = wrap(words, 40)
         v.col("t", ui.Box { w: .Hug, align: .Center }) { mut v =>
@@ -167,7 +197,7 @@ fn empty(mut v: ui.View<Msg>, words: str, h: f32, p: Look) {
 // The list.
 
 priv fn dots(uses: u64) -> f32 {
-    if uses == 0 { 4.6 } else if uses == 1 { 6.2 } else if uses < 4 { 7.2 } else { 8.2 }
+    if uses == 0 { 5.6 } else if uses == 1 { 6.2 } else if uses < 4 { 7.2 } else { 8.2 }
 }
 
 fn advice_word(a: marrow.Advice) -> str {
@@ -198,17 +228,21 @@ priv fn verdict(mut v: ui.View<Msg>, a: marrow.Advice, p: Look) {
     }
 }
 
-priv fn steps(mut v: ui.View<Msg>, s: State, i: u64, w: f32, near: bool, p: Look) {
+priv fn steps(mut v: ui.View<Msg>, s: State, i: u64, rank: u64, w: f32, near: bool, p: Look) {
     let n: view marrow.Note = s.lib.notes[i]
     let (uses, saves) = n.steps(s.lib.now)
     let sw = w / 8.0
+    // The last read still beats, and a busy note beats faster. Further down than a screen nothing does.
+    let last = marrow.STEPS
+    if rank < 24 { for c in 0..marrow.STEPS { if uses[c] > 0 { last = c } } }
     for c in 0..marrow.STEPS {
         let step_end = s.lib.now - ((marrow.STEPS - 1 - c).to_i64() * marrow.STEP_DAYS) * marrow.DAY
         let known = step_end > s.lib.since || uses[c] > 0
         v.stack_ix(c, ui.Box { w: .Fixed(sw), h: .Fixed(PAD) }) { mut v =>
             if known {
-                let d = Drop { shape: shape_of(n.kind), lit: uses[c] > 0, near, dots: dots(uses[c]), pitch: 1.75, w: sw, h: PAD }
-                drop(mut v, 1 | (std.num.min(uses[c], 4) << 1) | ((if near { 1u64 } else { 0u64 }) << 4) | ((sw * 4.0).to_u64() << 8) | (i << 32), d, p)
+                let beat = if c == last { s.knock(rank, std.num.max(pace(std.num.clamp(n.uses(), 1, 15)), BEAT)) } else { 0 }
+                let d = Drop { shape: shape_of(n.kind), lit: uses[c] > 0, near, dots: dots(uses[c]), pitch: 1.75, w: sw, h: PAD, glow: beat.to_f32() / 7.0 }
+                drop(mut v, 1 | (std.num.min(uses[c], 4) << 1) | ((if near { 1u64 } else { 0u64 }) << 4) | (beat << 5) | ((sw * 4.0).to_u64() << 8) | (i << 32), d, p)
             }
             if saves[c] {
                 v.col("saved", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v =>
@@ -229,12 +263,12 @@ priv fn named(mut v: ui.View<Msg>, n: marrow.Note, terms: Vec<str>, w: f32, ink:
     }
 }
 
-priv fn row(mut v: ui.View<Msg>, s: State, i: u64, terms: Vec<str>, w: f32, p: Look) {
+priv fn row(mut v: ui.View<Msg>, s: State, i: u64, terms: Vec<str>, w: f32, rank: u64, st: ui.StyleId, p: Look) {
     let n: view marrow.Note = s.lib.notes[i]
     let chosen = s.open == .Some(i)
     let c = cols(w)
     let why = if c.table || terms.len() == 0 { "" } else { snippet(n, terms, ((w - 20.0) / (12.0 * EM)).to_u64()) }
-    v.stack_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(if c.table { ROW } else if why.len() > 0 { TALL_ROW + 18.0 } else { TALL_ROW }) }) { mut v =>
+    v.stack_ix(i, ui.Box { style: st, w: .Fixed(w), h: .Fixed(if c.table { ROW } else if why.len() > 0 { TALL_ROW + 18.0 } else { TALL_ROW }) }) { mut v =>
         let near = v.is_hovered(v.scope_id().child("b"))
         let fresh = s.is_fresh(i)
         let bg = if chosen { p.paper } else if fresh { p.stain } else { ui.Color.clear() }
@@ -245,7 +279,7 @@ priv fn row(mut v: ui.View<Msg>, s: State, i: u64, terms: Vec<str>, w: f32, p: L
             v.row("cells", ui.Box { h: .Fill, align: .Center }) { mut v =>
                 v.decorative()
                 v.row("name", ui.Box { w: .Fixed(c.name), align: .Center, pad: ui.Insets { left: 12.0 } }) { mut v => named(mut v, n, terms, c.name - 18.0, ink, p) }
-                v.row("steps", ui.Box { w: .Fixed(c.steps), h: .Fixed(PAD) }) { mut v => steps(mut v, s, i, c.steps, near || chosen || fresh, p) }
+                v.row("steps", ui.Box { w: .Fixed(c.steps), h: .Fixed(PAD) }) { mut v => steps(mut v, s, i, rank, c.steps, near || chosen || fresh, p) }
                 v.row("uses", ui.Box { w: .Fixed(c.uses), justify: .End }) { mut v => word(mut v, "t", "${k}×", 12.5, TEXT, if k == 0 { p.faint } else { p.body }) }
                 v.row("advice", ui.Box { w: .Fixed(c.advice), justify: .End, pad: ui.Insets { right: 10.0 } }) { mut v => if s.busy(n.id) { word(mut v, "a", "fixing", 12.5, TEXT, p.red) } else { verdict(mut v, n.advice, p) } }
             }
@@ -259,7 +293,7 @@ priv fn row(mut v: ui.View<Msg>, s: State, i: u64, terms: Vec<str>, w: f32, p: L
                     v.row("advice", ui.Box { w: .Fixed(44.0), justify: .End }) { mut v => if s.busy(n.id) { word(mut v, "a", "fixing", 12.5, TEXT, p.red) } else { verdict(mut v, n.advice, p) } }
                 }
                 if why.len() > 0 { v.row("why", ui.Box { h: .Fixed(18.0), pad: ui.Insets { left: 8.0 } }) { mut v => strip(mut v, "y", plain(why, terms), 12.0, p.dim, p) } }
-                v.row("steps", ui.Box { w: .Fixed(w), h: .Fixed(PAD) }) { mut v => steps(mut v, s, i, w, near || chosen || fresh, p) }
+                v.row("steps", ui.Box { w: .Fixed(w), h: .Fixed(PAD) }) { mut v => steps(mut v, s, i, rank, w, near || chosen || fresh, p) }
             }
         }
     }
@@ -278,7 +312,8 @@ fn list(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
     let sparse = step < 50.0
     let room = if sparse { std.num.min(DATE, step * 2.0) } else { step }
     let over = if sparse && c.table { std.num.max((room - step) * 0.5, 0.0) } else { 0.0 }
-    v.row("dates", ui.Box { w: .Fixed(w), h: .Fixed(30.0), align: .Center }) { mut v =>
+    let st = s.come(mut v, HEADS)
+    v.row("dates", ui.Box { style: st, w: .Fixed(w), h: .Fixed(30.0), align: .Center }) { mut v =>
         v.decorative()
         if c.table { v.row("n", ui.Box { w: .Fixed(c.name - over), pad: ui.Insets { left: 12.0 } }) { mut v => word(mut v, "t", "note", 12.0, TEXT, p.faint); v.space(); saved(mut v, p); v.spacer("g", .Fixed(8.0), .Fixed(1.0)) } }
         for k in 0..marrow.STEPS {
@@ -308,18 +343,21 @@ fn list(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
                     let i = k % s.lib.notes.len()
                     if s.lib.notes[i].project != pi || !s.lists(s.tab, i) || !s.ranked(i, k / s.lib.notes.len()) { continue }
                     if first && s.project == 0 {
-                        v.row("p${pi}", ui.Box { h: .Fixed(if shown == 0 { 30.0 } else { 46.0 }), align: .End, pad: ui.Insets { left: if c.table { 12.0 } else { 8.0 }, bottom: 5.0 } }) { mut v =>
+                        let st = s.come(mut v, ROWS + std.num.min(shown, 12) * 2)
+                        v.row("p${pi}", ui.Box { style: st, h: .Fixed(if shown == 0 { 30.0 } else { 46.0 }), align: .End, pad: ui.Insets { left: if c.table { 12.0 } else { 8.0 }, bottom: 5.0 } }) { mut v =>
                             line(mut v, "t", caps(s.lib.projects[pi].name), w - 90.0, 15.0, COND, p.text)
                             if shown == 0 && !c.table { v.space(); saved(mut v, p); v.spacer("g", .Fixed(8.0), .Fixed(1.0)) }
                         }
                     }
                     first = false
                     shown += 1
-                    row(mut v, s, i, terms, w, p)
+                    let st = s.come(mut v, ROWS + std.num.min(shown, 12) * 2)
+                    row(mut v, s, i, terms, w, shown - 1, st, p)
                 }
             }
             if shown == 0 {
-                empty(mut v, empty_words(s), 230.0, p)
+                let st = s.come(mut v, ROWS)
+                empty(mut v, empty_words(s), 230.0, st, p)
                 undo(mut v, s, w, p)
             }
             v.spacer("end", .Fill, .Fixed(16.0))
@@ -363,17 +401,21 @@ fn action(mut v: ui.View<Msg>, key: str, words: str, w: f32, move msg: Msg, p: L
 
 /// The pages: capitals over a brush stroke, or a hairline when not chosen.
 priv fn pages(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
-    v.row("pages", ui.Box { w: .Fixed(w), h: .Fixed(60.0), align: .End, gap: 22.0, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
-        let both: [(Page, str); 2] = [(.Notes, "NOTES"), (.Flow, "FLOW")]
+    let st = s.come(mut v, HEADER)
+    v.row("pages", ui.Box { style: st, w: .Fixed(w), h: .Fixed(60.0), align: .End, gap: 22.0, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
+        let both: [(Page, str, Shape); 2] = [(.Notes, "NOTES", .Page), (.Flow, "FLOW", .Vessel)]
         for t in both {
             let here = s.page == t.0
-            let tw = cells(t.1).to_f32() * 17.0 * EM_COND + 2.0
+            let tw = cells(t.1).to_f32() * 17.0 * EM_COND + 26.0
             v.stack(t.1, ui.Box { w: .Fixed(tw), h: .Fixed(40.0) }) { mut v =>
                 let near = v.is_hovered(v.scope_id().child("b"))
                 hit(mut v, if t.0 is .Notes { "Notes" } else { "Flow" }, ui.Style { bg: .Some(ui.Color.clear()) }, here, .Go(t.0))
                 v.col("f", ui.Box { h: .Fill, justify: .End, gap: 3.0 }) { mut v =>
                     v.decorative()
-                    word(mut v, "t", t.1, 17.0, COND, if here || near { p.text } else { p.dim })
+                    v.row("w", ui.Box { w: .Hug, align: .Center, gap: 7.0 }) { mut v =>
+                        icon(mut v, "i", t.2, 17.0, if here { .Wet } else if near { .Near } else { .Dry }, p)
+                        word(mut v, "t", t.1, 17.0, COND, if here || near { p.text } else { p.dim })
+                    }
                     if here { brush(mut v, "u", tw, s.drawn(), p) } else {
                         v.col("u", ui.Box { h: .Fixed(5.0), pad: ui.Insets { top: 2.0 } }) { mut v => hline(mut v, "l", if near { p.dim } else { p.line }) }
                     }
@@ -404,7 +446,8 @@ priv fn tabs(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
         if name.len() > 0 { full += (cells(name) + cells("$k") + 2).to_f32() * size * EM + 6.0 }
     }
     let gap = std.num.clamp((w - full) / 4.0, 2.0, 20.0)
-    v.row("tabs", ui.Box { w: .Fixed(w), h: .Fixed(filters(w)), align: .Center, gap }) { mut v =>
+    let st = s.come(mut v, FILTERS)
+    v.row("tabs", ui.Box { style: st, w: .Fixed(w), h: .Fixed(filters(w)), align: .Center, gap }) { mut v =>
         for i in 0..TABS.len() {
             let t = TABS[i]
             if names[i].len() == 0 { continue }
@@ -432,20 +475,47 @@ priv fn lockup(mut v: ui.View<Msg>, size: f32, p: Look) {
     v.row("lockup", ui.Box { w: .Fixed(size * 4.15), h: .Fixed(size * 1.2) }) { mut v => v.text_box("t", ".MARROW", .Fixed(size * 4.15), .Fixed(size * 1.2), st) }
 }
 
+/// How far a drop falls in the sidebar: to the line the red stamp is on.
+const LANDING: f32 = 48.0
+
+/// The name in the sidebar bleeds, slowly, behind the words under it.
+priv fn weep(mut v: ui.View<Msg>, s: State, p: Look) {
+    if s.still { return }
+    for k in 0..WOUNDS.len() {
+        let t = (s.beat + WOUNDS[k].1) % DRIPS
+        if !runs(t) { continue }
+        at(mut v, "w${k}", EDGE + 44.0 * (WOUNDS[k].0 - RUN_W * 0.5), 22.0 + s.bar + 44.0 * FEET, 44.0 * RUN_W, LANDING) { mut v => trickle(mut v, t, 44.0, LANDING, p) }
+    }
+}
+
+/// Whether a drop is in the air, which wants every frame.
+priv fn State.falling(s: State) -> bool {
+    if s.still { return false }
+    for w in WOUNDS {
+        let t = (s.beat + w.1) % DRIPS
+        if t + SLOW > GATHERS && runs(t) { return true }
+    }
+    false
+}
+
 priv fn sidebar(mut v: ui.View<Msg>, s: State, p: Look) {
     let w = SIDE - EDGE
     v.stack("side", ui.Box { w: .Fixed(SIDE), h: .Fill }) { mut v =>
-        stain(mut v, SIDE, 240.0, p)
+        stain(mut v, SIDE, 240.0, s.beat, p)
+        weep(mut v, s, p)
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: EDGE, top: 22.0 + s.bar, bottom: 18.0 } }) { mut v =>
-            lockup(mut v, 44.0, p)
+            // The sidebar stays through every page, so it only comes in with the window.
+            let st = [s.side(mut v, 0), s.side(mut v, 4), s.side(mut v, 8), s.side(mut v, 12), s.side(mut v, 30)]
+            v.row("name", ui.Box { style: st[0], w: .Hug }) { mut v => lockup(mut v, 44.0, p) }
             v.spacer("g0", .Fill, .Fixed(10.0))
-            word(mut v, "l1", "what Claude remembers,", 12.5, TEXT, p.text)
-            v.row("l2", ui.Box { w: .Fixed(w), h: .Fixed(24.0), align: .Center, gap: 7.0 }) { mut v =>
+            v.row("l1", ui.Box { style: st[1], w: .Hug }) { mut v => word(mut v, "t", "what Claude remembers,", 12.5, TEXT, p.text) }
+            v.row("l2", ui.Box { style: st[2], w: .Fixed(w), h: .Fixed(24.0), align: .Center, gap: 7.0 }) { mut v =>
                 word(mut v, "t", "and whether it", 12.5, TEXT, p.text)
                 stamp(mut v, "s", "uses it", 11.5, p)
             }
             v.spacer("g1", .Fill, .Fixed(30.0))
-            word(mut v, "h", "PROJECTS", 17.0, COND, p.text)
+            v.row("h", ui.Box { style: st[3], w: .Hug }) { mut v => word(mut v, "t", "PROJECTS", 17.0, COND, p.text) }
+            let put: u64 = 0
             v.spacer("g2", .Fill, .Fixed(6.0))
             v.stack("fold", ui.Box { h: .Fill }) { mut v =>
             v.scroll("list", ui.Box { h: .Fill }) { mut v =>
@@ -457,12 +527,14 @@ priv fn sidebar(mut v: ui.View<Msg>, s: State, p: Look) {
                     if k == 0 && i != 0 && !here { continue }
                     // A name is never cut: its end is what tells it from the others.
                     let lines = name_lines(name, ((w - 66.0) / (13.0 * EM)).to_u64())
-                    v.stack_ix(i, ui.Box { w: .Fixed(w - 6.0), h: .Fixed(9.0 + 19.0 * std.num.max(lines.len(), 1).to_f32()) }) { mut v =>
+                    let st = s.side(mut v, 14 + std.num.min(put, 12) * 2)
+                    put += 1
+                    v.stack_ix(i, ui.Box { style: st, w: .Fixed(w - 6.0), h: .Fixed(9.0 + 19.0 * std.num.max(lines.len(), 1).to_f32()) }) { mut v =>
                         let near = v.is_hovered(v.scope_id().child("b"))
                         hit(mut v, "$name, $k", ui.Style { bg: .Some(ui.Color.clear()) }, here, .Project(i))
                         v.row("f", ui.Box { h: .Fill, align: .Center }) { mut v =>
                             v.decorative()
-                            v.row("m", ui.Box { w: .Fixed(16.0) }) { mut v => if here { word(mut v, "t", "▸", 13.0, TEXT, p.red) } }
+                            v.row("m", ui.Box { w: .Fixed(16.0) }) { mut v => if here { icon(mut v, "t", .Drop, 13.0, .Wet, p) } }
                             v.col("t", ui.Box { w: .Hug }) { mut v =>
                                 for l in 0..lines.len() { word(mut v, "l${l}", lines[l], 13.0, TEXT, if here || near { p.text } else { p.dim }) }
                             }
@@ -481,7 +553,7 @@ priv fn sidebar(mut v: ui.View<Msg>, s: State, p: Look) {
             }
             v.spacer("g3", .Fill, .Fixed(8.0))
             ear(mut v, s, w, p)
-            v.col("logs", ui.Box { w: .Fixed(w), gap: 4.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
+            v.col("logs", ui.Box { style: st[4], w: .Fixed(w), gap: 4.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
                 let sessions: u64 = 0
                 for q in s.lib.projects { sessions += q.sessions }
                 word(mut v, "a", "${marrow.count(sessions, "session", "")} since ${marrow.day(s.lib.since, s.lib.offset)}", 12.0, TEXT, p.dim)
@@ -513,8 +585,8 @@ priv fn arrow(mut v: ui.View<Msg>, mark: str, name: str, to: u64, p: Look) {
 }
 
 /// The red mark, and what you can do here.
-priv fn lead(mut v: ui.View<Msg>, act: str, w: f32, p: Look) {
-    v.row("lead", ui.Box { w: .Fixed(w), h: .Fixed(LEAD), align: .Center, gap: 8.0 }) { mut v =>
+priv fn lead(mut v: ui.View<Msg>, act: str, w: f32, st: ui.StyleId, p: Look) {
+    v.row("lead", ui.Box { style: st, w: .Fixed(w), h: .Fixed(LEAD), align: .Center, gap: 8.0 }) { mut v =>
         word(mut v, "m", "▸", 12.5, TEXT, p.red)
         word(mut v, "b", act, 12.5, TEXT, p.text)
     }
@@ -527,6 +599,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let wide = full >= 720.0
     let beside = full >= 1080.0
     let open = s.open is .Some(_)
+    if s.welcome is .Some(f) { welcome(mut v, s, f, full, tall, p); return }
     v.key(ui.KeyIn.Escape, ui.Mods {}, .Close)
     v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { cmd: true }, .Seek)
     if s.able { v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .Ask) }
@@ -548,7 +621,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 if !wide {
                     used += 56.0 + s.bar
                     v.spacer("lights", .Fill, .Fixed(s.bar))
-                    v.row("bar", ui.Box { w: .Fixed(w), h: .Fixed(56.0), align: .Center }) { mut v =>
+                    let st = s.side(mut v, 0)
+                    v.row("bar", ui.Box { style: st, w: .Fixed(w), h: .Fixed(56.0), align: .Center }) { mut v =>
                         lockup(mut v, 30.0, p)
                         stepper(mut v, s, w - 30.0 * 4.15, p)
                     }
@@ -561,7 +635,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                         else if w < 480.0 { "tap a note. busier ones beat faster." } else { "the busier, the faster the beat. click one, or replay the month." }
                     kinds(mut v, s, w, p)
                     hline(mut v, "rule", p.line)
-                    lead(mut v, act, w, p)
+                    let st = s.come(mut v, HEADS)
+                    lead(mut v, act, w, st, p)
                     flow(mut v, s, w, std.num.max(tall - used - filters(w) - 1.0 - LEAD - BARS - 34.0 - 16.0 - s.dock_height(tall), 220.0), p)
                     v.spacer("air", .Fill, .Fixed(8.0))
                     timeline(mut v, s, w, p)
@@ -585,30 +660,38 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 
 priv fn State.clear(mut s: State) { s.find = ""; s.kind = .None; s.via = .None; s.only = .None; s.sift() }
 
+/// `clear`, and what it brings back comes in.
+priv fn State.widen(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.narrowed() || s.via is .Some(_) || s.only is .Some(_) { s.enter(ROWS); s.tick = 0; stir(mut s, mut cmds) }
+    s.clear()
+}
+
 /// Keeps drawing until the ink settles.
 priv fn stir(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    if s.still { s.age = REST; s.replay = .None; return }
+    if s.still { s.age = REST; s.replay = .None; s.settle(); return }
+    s.lively = true
     if !s.moving { s.moving = true; cmds.after(FRAME, .Frame) }
 }
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
-        .Project(i) => { s.project = i; s.open = .None; s.replay = .None; s.tick = 0; if s.page is .Flow { stir(mut s, mut cmds) } }
-        .Show(t) => { s.tab = t; s.via = .None; s.only = .None; s.open = .None; s.age = 0; stir(mut s, mut cmds) }
-        .Look(t) => { s.page = .Notes; s.tab = t; s.via = .None; s.only = .None; s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
-        .Only(a) => { s.page = .Notes; s.tab = .Care; s.only = .Some(a); s.via = .None; s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
-        .Via(a) => { s.page = .Notes; s.tab = .Used; s.only = .None; s.via = .Some(a); s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
+        .Project(i) => { s.project = i; s.open = .None; s.replay = .None; s.tick = 0; s.enter(ROWS); stir(mut s, mut cmds) }
+        .Show(t) => { s.tab = t; s.via = .None; s.only = .None; s.open = .None; s.age = 0; s.enter(ROWS); stir(mut s, mut cmds) }
+        .Look(t) => { s.enter(if s.page is .Notes { ROWS } else { FILTERS }); s.page = .Notes; s.tab = t; s.via = .None; s.only = .None; s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
+        .Only(a) => { s.enter(FILTERS); s.page = .Notes; s.tab = .Care; s.only = .Some(a); s.via = .None; s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
+        .Via(a) => { s.enter(FILTERS); s.page = .Notes; s.tab = .Used; s.only = .None; s.via = .Some(a); s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
         // Flow has no chip for the index, so that filter would be stuck on.
-        .Go(page) => { s.page = page; if page is .Flow && s.kind == .Some(.Index) { s.kind = .None }; s.open = .None; s.replay = .None; s.age = 0; s.tick = 0; stir(mut s, mut cmds) }
-        .Open(i) => { s.open = if s.open == .Some(i) { .None } else { .Some(i) }; s.whole = s.find.len() > 0; s.log = false; s.age = 0; stir(mut s, mut cmds) }
+        .Go(page) => { s.enter(FILTERS); s.page = page; if page is .Flow && s.kind == .Some(.Index) { s.kind = .None }; s.open = .None; s.replay = .None; s.age = 0; s.tick = 0; stir(mut s, mut cmds) }
+        .Open(i) => { s.open = if s.open == .Some(i) { .None } else { .Some(i) }; s.whole = s.find.len() > 0; s.log = false; s.age = 0; if s.open is .Some(_) { s.opened = 0 } else { s.enter(HEADER); s.back = true }; stir(mut s, mut cmds) }
         // Escape backs out one step at a time: the note, the replay, then the search.
         .Close => {
-            if s.open is .Some(_) { s.open = .None } else if s.replay is .Some(_) { s.replay = .None } else { s.clear() }
+            if s.open is .Some(_) { s.open = .None; s.enter(HEADER); s.back = true; stir(mut s, mut cmds) } else if s.replay is .Some(_) { s.replay = .None } else { s.widen(mut cmds) }
         }
         .Find(t) => { s.find = move t; s.sift(); s.tick = BLOOM }
-        .Kind(k) => { s.kind = k; s.tick = BLOOM; s.age = 0; stir(mut s, mut cmds) }
-        .Clear => s.clear()
-        .Listen => { cmds.after(if s.working() { HURRY } else { LISTEN }, .Listen); if s.still { s.fresh = [] } else if s.fresh.len() > 0 { stir(mut s, mut cmds) } }
+        .Kind(k) => { s.kind = k; s.tick = 0; s.age = 0; s.enter(ROWS); stir(mut s, mut cmds) }
+        .Clear => s.widen(mut cmds)
+        .Skip => { if s.ready && s.leaving == 0 { s.leaving = 1 } }
+        .Listen => { if s.welcome is .Some(_) { stir(mut s, mut cmds) }; cmds.after(if s.working() || !s.ready { HURRY } else { LISTEN }, .Listen); if s.still { s.fresh = [] } else if s.fresh.len() > 0 { stir(mut s, mut cmds) } }
         .Seek => cmds.focus(ui.key("root").child("main").child("pages").child("find").child("q"))
         .Draft(t) => { s.draft = move t }
         .Send => s.send()
@@ -625,15 +708,20 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Log => { s.log = !s.log }
         .Replay => { s.replay = if s.replay is .None { .Some(0) } else { .None }; stir(mut s, mut cmds) }
         .Frame => {
+            s.beat += if s.lively || s.falling() { 1 } else { SLOW }
             if s.age < REST { s.age += 1 }
+            if s.seen < SEATED { s.seen += 1 }
+            if s.opened < REST { s.opened += 1 }
+            s.greet()
             if s.replay is .Some(f) { s.replay = if f >= REPLAY + TRAVEL { .None } else { .Some(f + 1) } }
             if s.page is .Flow { s.tick += 1 }
             for i in 0..s.fresh.len() { s.fresh[i].age += 1 }
             s.fresh.retain { f => f.age < LINGER }
             let pumping = false
             for i in 0..s.jobs.len() { if s.jobs[i].pump() { pumping = true } }
-            s.moving = s.age < REST || s.page is .Flow || s.fresh.len() > 0 || pumping
-            if s.moving { cmds.after(FRAME, .Frame) }
+            s.lively = s.age < REST || s.seen < SEATED || s.opened < REST || s.welcome is .Some(_) || s.page is .Flow || s.fresh.len() > 0 || pumping
+            s.moving = s.lively || !s.still
+            if s.moving { cmds.after(if s.lively || s.falling() { FRAME } else { std.time.Duration { ns: FRAME.ns * SLOW.to_i64() } }, .Frame) }
         }
     }
     move cmds

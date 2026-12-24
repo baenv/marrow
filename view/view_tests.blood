@@ -162,7 +162,8 @@ test "the flow keeps beating until you leave it" {
     assert s.moving && s.tick == BLOOM + JOURNEY * 2
     let _ = on(mut s, .Go(.Notes), ui.Cmds.new<Msg>())
     for _ in 0..REST + 1 { let _ = on(mut s, .Frame, ui.Cmds.new<Msg>()) }
-    assert !s.moving
+    // The list only breathes.
+    assert !s.lively && s.moving
 }
 
 test "busier notes never beat slower" {
@@ -476,8 +477,8 @@ test "the blood runs while Claude works, and the test shows what the fix did" {
         let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
         if f % 20 == 0 { w.invalidate(); let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw) }
     }
-    // It comes to rest, so an idle window costs nothing.
-    assert !s.moving
+    // It comes to rest: only the slow breath of the page goes on.
+    assert !s.lively
     let _ = on(mut s, .Proof(id), ui.Cmds.new<Msg>())
     assert s.jobs[0].whole
     for page in [Page.Notes, .Flow] {
@@ -570,3 +571,71 @@ test "a fix that wasn't written doesn't say it was" {
     told(mut s, next, .Text("[[resolve ${s.lib.notes[far].id}]]\n[[resolve ${s.lib.notes[near].id}]]"))
     assert s.jobs.len() == 3 && s.busy(s.lib.notes[near].id) && !s.busy(s.lib.notes[far].id)
 }
+
+test "the welcome waits for the logs, and the parts come in after it" {
+    for size in [1240.0f32, 800.0, 390.0] {
+        let (w, s) = window(size)
+        let sh = ui.FakeShell {}
+        let lib = move s.lib
+        s = State { lib: marrow.Library.new(1_798_100_000), welcome: .Some(0), ready: false }
+        for f in 0..WELCOME * 2 {
+            s.reading = Reading { log: f, logs: 400, share: f.to_f32() / 400.0 }
+            let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
+            if f % 5 == 0 { w.invalidate(); let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw) }
+        }
+        // However long it takes, and it can't be skipped.
+        let _ = on(mut s, .Skip, ui.Cmds.new<Msg>())
+        assert s.welcome is .Some(_) && s.leaving == 0 && s.filled > 0.1 && s.filled < 1.0
+        assert s.greeting().contains("of 400")
+        s.wake(move lib)
+        assert s.fresh.len() == 0 && s.greeting().contains("note")
+        let k: u64 = 0
+        while s.welcome is .Some(_) { let _ = on(mut s, .Frame, ui.Cmds.new<Msg>()); k += 1; assert k < 200 }
+        assert s.seen < SEATED && s.from == 0
+        for _ in 0..SEATED { let _ = on(mut s, .Frame, ui.Cmds.new<Msg>()); w.invalidate(); let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw) }
+        assert s.seen == SEATED && !s.lively && s.moving
+    }
+}
+
+test "a new page brings in more than a new filter, and typing brings in nothing" {
+    let (_, s) = window(1180.0)
+    let _ = on(mut s, .Go(.Flow), ui.Cmds.new<Msg>())
+    assert s.from == FILTERS && s.seen == FILTERS
+    let _ = on(mut s, .Go(.Notes), ui.Cmds.new<Msg>())
+    s.settle()
+    let _ = on(mut s, .Find("pnpm"), ui.Cmds.new<Msg>())
+    assert s.seen == SEATED
+    for m in [Msg.Kind(.Some(.User)), .Show(.Used), .Project(1)] {
+        s.settle()
+        let _ = on(mut s, m.clone(), ui.Cmds.new<Msg>())
+        assert s.from == ROWS && s.seen == ROWS
+    }
+    // Held still, everything is there at once.
+    s.still = true
+    let _ = on(mut s, .Go(.Flow), ui.Cmds.new<Msg>())
+    assert s.seen == SEATED && s.opened == REST
+}
+
+test "every icon has its own picture, and fills its square" {
+    let all: [Shape; 18] = [.You, .Stitch, .Bone, .Chain, .Spine, .Lens, .Cross, .Play, .Stop, .Voice, .Eye, .Shut, .Needle, .Skull, .Dish, .Heart, .Vessel, .Page]
+    for a in 0..all.len() {
+        assert cut(all[a]).len() == CUT * CUT && shape_no(all[a]) == a + 1
+        for b in 0..a { assert cut(all[a]) != cut(all[b]) }
+    }
+}
+
+test "long text marks names, labels and rules, and leaves the rest" {
+    let r = stressed([plain("Primary domain: backend in Go on Next.js. Senior people never print it.", [])])
+    assert tone_at(r, "Primary") == TERM && tone_at(r, "Go") == TERM && tone_at(r, "Next.js") == TERM && tone_at(r, "never") == RULE
+    assert tone_at(r, "backend") == 0 && tone_at(r, "Senior") == 0 && tone_at(r, "print") == 0
+    assert tone_at(stressed([plain("So I'd wait for Monday.", [])]), "I'd") == 0
+    let caps_not = stressed([plain("They should NOT show paths, e.g. a folder.", [])])
+    assert tone_at(caps_not, "NOT") == RULE && tone_at(caps_not, "e.g") == 0
+    // Letters past A to Z, whole and in brackets.
+    let viet = stressed([plain("Mã (Đặt Hàng) không gửi ảnh.", [])])
+    assert tone_at(viet, "không") == RULE && tone_at(viet, "ảnh") == 0
+    // What the note marks itself stays.
+    assert stressed(strips("`a/b` and **C3**", [], 900.0, 12.5))[0].tone[0] == CODE
+}
+
+priv fn tone_at(r: Vec<Strip>, w: str) -> u8 { r[0].tone[std.text.find(r[0].text, w) ?? 0] }

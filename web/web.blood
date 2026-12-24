@@ -43,7 +43,7 @@ fn on(mut m: Model, move msg: marrow.view.Msg, move cmds: ui.Cmds<marrow.view.Ms
 
 /// The time line moves a finished drawing: no growing in.
 priv fn hold(mut m: Model, move cmds: ui.Cmds<marrow.view.Msg>) -> ui.Cmds<marrow.view.Msg> {
-    if m.held is .Some(f) { m.app.replay = .Some(f); m.app.tick = std.num.max(m.app.tick, 100) }
+    if m.held is .Some(f) { m.app.replay = .Some(f); m.app.tick = std.num.max(m.app.tick, 100); m.app.settle() }
     move cmds
 }
 

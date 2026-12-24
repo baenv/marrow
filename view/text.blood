@@ -6,6 +6,11 @@ const CODE: u8 = 2
 const HIT: u8 = 4
 const LINK: u8 = 8
 const SOFT: u8 = 16
+/// A name, a number or a path in plain text, and a word that makes it a rule.
+const TERM: u8 = 32
+const RULE: u8 = 64
+
+const RULES: [str; 14] = ["never", "always", "must", "don't", "only", "cannot", "can't", "không", "đừng", "phải", "luôn", "chỉ", "cấm", "avoid"]
 
 /// Bytes `from..to` name `file`; a click on them opens note `to_note`, once `State.wire` finds it.
 struct Link { from: u64, to: u64, file: str, to_note: Option<u64> = .None }
@@ -28,6 +33,61 @@ fn plain(text: str, terms: Vec<str>) -> Strip {
     let r = Strip { text: text.clone(), tone: [0u8 for _ in 0..text.len()], links: [] }
     r.mark(terms, true)
     r
+}
+
+priv fn brackets(b: u8) -> bool { b == '(' || b == ')' || b == '[' || b == ']' || b == '{' || b == '}' || b == '"' || b == 39 }
+
+priv fn stops(b: u8) -> bool { b == '.' || b == ',' || b == ';' || b == ':' || b == '!' || b == '?' }
+
+priv fn upper(b: u8) -> bool { b >= 'A' && b <= 'Z' }
+
+/// Whether `w` is worth finding again: it has a digit, a path or a name's spelling, or a capital inside a sentence.
+priv fn telling(w: str, first: bool) -> bool {
+    let (dashes, caps): (u64, u64) = (0, 0)
+    for i in 0..w.len() {
+        let b = w.byte(i)
+        if (b >= '0' && b <= '9') || b == '/' || b == '_' || b == '.' || b == '@' { return w.len() > 1 }
+        if b == '-' { dashes += 1 }
+        if upper(b) { caps += 1; if i > 0 && w.byte(i - 1) != '-' { return true } }
+    }
+    // "I'd" and "I'm" are no names.
+    let me = w.byte(0) == 'I' && w.len() > 1 && (w.byte(1) == '\'' || w.byte(1) >= 0x80)
+    dashes > 1 || (caps > 0 && !first && !me && w.len() > 1)
+}
+
+/// Marks what the eye should find in a long text: names, numbers and paths, the label before a colon, and the words
+/// that make a rule. What the note marks itself stays as it is.
+fn stressed(move lines: Vec<Strip>) -> Vec<Strip> {
+    let first = true
+    for n in 0..lines.len() {
+        let text = lines[n].text.clone()
+        let (from, start, words): (u64, u64, u64) = (0, 0, 0)
+        while from < text.len() {
+            if text.byte(from) == ' ' { from += 1; continue }
+            let to = from
+            while to < text.len() && text.byte(to) != ' ' { to += 1 }
+            if first && words == 0 { start = from }
+            let (a, b) = (from, to)
+            while a < b && brackets(text.byte(a)) { a += 1 }
+            while b > a && (brackets(text.byte(b - 1)) || stops(text.byte(b - 1))) { b -= 1 }
+            let last = text.byte(to - 1)
+            if (lines[n].tone[from] & (CODE | LINK | STRONG | HIT)) == 0 && a < b {
+                let w = text[a..b].clone()
+                let low = fold(w)
+                let tone = if w == "NOT" || RULES.any({ x => x == low }) { RULE } else if low != "e.g" && low != "i.e" && telling(w, first) { TERM } else { 0u8 }
+                for k in a..b { lines[n].tone[k] = lines[n].tone[k] | tone }
+                // "Primary domain:" at the start of a sentence.
+                if last == ':' && words < 4 && start < from + 1 && (words > 0 || first) { for k in start..to { if lines[n].tone[k] < TERM { lines[n].tone[k] = lines[n].tone[k] | TERM } } }
+            }
+            let mark = to - from == 1 && (last == '-' || last == '*') || a == b
+            words += 1
+            first = mark || last == '.' || last == '!' || last == '?' || last == ':'
+            if first { words = 0 }
+            from = to
+        }
+        if text.len() == 0 { first = true }
+    }
+    move lines
 }
 
 /// Points the links in `lines` at the notes of `project` that they name.
@@ -311,7 +371,7 @@ priv fn tinted(mut v: ui.View<Msg>, said: str, tone: u8, wide: f32, lead: f32, s
         }
         return
     }
-    let (face, c) = if (tone & (LINK | SOFT)) != 0 { (TEXT, p.text) } else if (tone & STRONG) != 0 { (BOLD, p.text) } else { (TEXT, ink) }
+    let (face, c) = if (tone & (LINK | SOFT)) != 0 { (TEXT, p.text) } else if (tone & RULE) != 0 { (BOLD, p.rose) } else if (tone & (STRONG | TERM)) != 0 { (BOLD, p.text) } else { (TEXT, ink) }
     v.text_box("t", said, .Fixed(wide + 2.0), .Fixed(lead), v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(c), transition: .Snap }))
 }
 

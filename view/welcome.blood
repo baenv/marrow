@@ -1,0 +1,191 @@
+/// Coming in: the welcome while marrow reads the logs, and the parts of a page that follow one another.
+namespace marrow.view
+
+/// How far the reading of the logs is: at log `log` of `logs`, with `share` of the bytes behind it.
+@derive(Copy) pub struct Reading { pub log: u64 = 0, pub logs: u64 = 0, pub share: f32 = 0.0 }
+
+/// When each part of the window comes in, in frames, and how long one takes. A new page starts at `FILTERS`,
+/// a new filter at `ROWS`: what is due earlier stays as it is.
+const HEADER: u64 = 9
+const FILTERS: u64 = 12
+const HEADS: u64 = 18
+const ROWS: u64 = 21
+const RISE: u64 = 10
+/// Every part is in.
+pub const SEATED: u64 = 56
+
+/// The welcome: the drop lands, the name wells up, the words follow. It stays for `WELCOME` frames at least.
+const LANDS: u64 = 20
+const WELLED: u64 = 46
+const WELCOME: u64 = 92
+const LEAVES: u64 = 16
+
+/// Brings in the parts due from `from` on.
+fn State.enter(mut s: State, from: u64) { s.from = from; s.seen = from; s.back = false }
+
+/// Every part in its place at once.
+pub fn State.settle(mut s: State) { s.seen = SEATED; s.opened = REST }
+
+priv fn risen(seen: u64, due: u64) -> f32 { if seen <= due { 0.0 } else { ease((seen - due).to_f32() / RISE.to_f32()) } }
+
+/// The style of a part of the page that is due at `due`: it fades in and rises a little. For a box of a fixed height.
+fn State.come(s: State, mut v: ui.View<Msg>, due: u64) -> ui.StyleId {
+    if s.still || due < s.from || s.seen >= due + RISE { return ui.StyleId.none() }
+    // Beside an open note the page never went away.
+    if s.back && v.width() >= 1080.0 { return ui.StyleId.none() }
+    let k = risen(s.seen, due)
+    v.style(ui.Style { opacity: k, pad: ui.Insets { top: (1.0 - k) * 12.0 } })
+}
+
+/// The same for what every page shares: it only fades in with the window.
+fn State.side(s: State, mut v: ui.View<Msg>, due: u64) -> ui.StyleId {
+    if s.still || s.from > 0 || s.seen >= due + RISE { return ui.StyleId.none() }
+    v.style(ui.Style { opacity: risen(s.seen, due) })
+}
+
+/// The same for the open note.
+fn State.unfold(s: State, mut v: ui.View<Msg>, due: u64) -> ui.StyleId {
+    if s.still || s.opened >= due + RISE { return ui.StyleId.none() }
+    v.style(ui.Style { opacity: risen(s.opened, due) })
+}
+
+/// The first library, for a window that opened without one. Nothing in it is news.
+pub fn State.wake(mut s: State, move lib: marrow.Library) {
+    s.lib = move lib
+    s.ready = true
+    s.sift()
+    if s.still { s.welcome = .None }
+}
+
+/// One frame of the welcome. It goes when the vein is full, and the window's parts come in after it.
+fn State.greet(mut s: State) {
+    let f = s.welcome ?? return
+    s.welcome = .Some(f + 1)
+    if f >= WELLED {
+        let goal = if s.ready { 1.0 } else { s.reading.share * 0.97 }
+        if goal > s.filled { s.filled = std.num.min(s.filled + std.num.max((goal - s.filled) * 0.07, 0.004), goal) }
+    }
+    if s.leaving > 0 || (s.ready && s.filled >= 1.0 && f >= WELCOME) { s.leaving += 1 }
+    if s.leaving > LEAVES || (s.still && s.ready) { s.welcome = .None; s.enter(0); s.tick = 0; s.age = 0 }
+}
+
+/// Where the name bleeds: the foot of a letter, in ems from the left, and how many frames after the others.
+const WOUNDS: [(f32, u64); 5] = [(0.284, 0), (1.05, 150), (2.278, 60), (3.10, 210), (3.81, 105)]
+/// Just inside the feet of the letters, in ems under the top of the name, so that no gap shows.
+const FEET: f32 = 0.95
+/// A run of blood gathers for `GATHERS` frames, then lets go of its drop; the next starts after `DRIPS`.
+const DRIPS: u64 = 330
+const GATHERS: u64 = 84
+/// The box one is drawn in, in ems.
+const RUN_W: f32 = 0.4
+
+/// How far below the foot a drop has fallen, in ems, `t` frames after it let go.
+priv fn plunge(t: u64) -> f32 { 0.0016 * t.to_f32() * t.to_f32() }
+
+/// Whether there is anything to see `t` frames into it.
+priv fn runs(t: u64) -> bool { t < GATHERS + 26 }
+
+/// Blood out of the foot of a letter, in the letter's own ink: it runs down as a thread with a bead at its end.
+/// Then the thread snaps, and the bead falls to `floor` and is spent there.
+priv fn trickle(mut v: ui.View<Msg>, t: u64, size: f32, floor: f32, p: Look) {
+    let (w, h) = (std.f32.ceil(size * RUN_W), std.f32.ceil(floor))
+    v.decorative()
+    v.col_rev("run", 1 | (t << 1) | ((size * 4.0).to_u64() << 12), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.canvas_static("c", ui.Size { w, h }) { mut c =>
+            let grown = ease(t.to_f32() / GATHERS.to_f32())
+            let after = if t > GATHERS { t - GATHERS } else { 0 }
+            let kept = 1.0 - ease(after.to_f32() / 13.0)
+            let long = size * 0.3 * grown * kept
+            let tip = if after > 0 { size * (0.3 + plunge(after)) } else { long }
+            let bead = size * 0.058 * (0.35 + 0.65 * grown) * (1.0 - ease((tip / floor - 0.75) / 0.25))
+            let step = std.num.max(h / 250.0, 0.5)
+            for i in 0..(h / step).to_u64() {
+                let y = (i.to_f32() + 0.5) * step
+                // The root is as wide as the foot and narrows to a thread, rough like the edge of the letter.
+                let root = if y < long { size * (0.012 + 0.075 * grown * kept * std.f32.exp(0.0 - y / (size * 0.05))) * (0.8 + 0.4 * mist(y * 0.9 + 3.0, size)) } else { 0.0 }
+                let off = y - (tip - bead)
+                let round = if off >= bead || off < 0.0 - bead * 2.6 { 0.0 }
+                    else if off >= 0.0 { std.f32.sqrt(bead * bead - off * off) }
+                    else { let k = 1.0 + off / (bead * 2.6); bead * k * std.f32.sqrt(k) }
+                let half = std.num.max(root, round)
+                if half < 0.2 { continue }
+                c.line(ui.canvas.Pt.new(w * 0.5 - half, y), ui.canvas.Pt.new(w * 0.5 + half, y), ui.canvas.StrokeStyle { width: step + 0.1, ink: p.accent })
+            }
+        }
+    }
+}
+
+fn welcome(mut v: ui.View<Msg>, s: State, f: u64, full: f32, tall: f32, p: Look) {
+    let now = if s.still { WELCOME } else { f }
+    let size = std.num.clamp(full * 0.13, 58.0, 150.0)
+    let w = size * 4.15
+    let x = std.f32.floor((full - w) * 0.5)
+    let y = std.f32.floor(tall * 0.5 - size * 1.15)
+    let deep = y + size * 1.2 + 26.0
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .Skip)
+    v.key(ui.KeyIn.Enter, ui.Mods {}, .Skip)
+    let gone = 1.0 - ease(s.leaving.to_f32() / LEAVES.to_f32())
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.ground) }) }) { mut v =>
+        if s.ready { hit(mut v, "Skip the welcome", ui.Style { bg: .Some(ui.Color.clear()) }, false, .Skip) }
+        v.stack("scene", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: gone }) }) { mut v =>
+            v.decorative()
+            v.stack("soak", ui.Box { h: .Hug, style: v.style(ui.Style { opacity: ease(now.to_f32() / 60.0) }) }) { mut v => stain(mut v, SIDE, 240.0, now, p) }
+            // The drop falls to where the name's own drop is.
+            let (dx, dy) = (x + size * 0.27, y + size * 0.66)
+            if now < LANDS {
+                let t = now.to_f32() / LANDS.to_f32()
+                at(mut v, "fall", dx - 42.0, (dy + 42.0) * t * t - 84.0, 84.0, 84.0) { mut v => drop(mut v, 1, Drop { shape: .Drop, lit: true, near: false, dots: 8.2, pitch: size / 42.0, w: 84.0, h: 84.0 }, p) }
+                return
+            }
+            let struck = std.f32.exp(0.0 - (now - LANDS).to_f32() / 9.0)
+            if struck > 0.03 {
+                at(mut v, "ring", dx - 84.0, dy - 84.0, 168.0, 168.0) { mut v => drop(mut v, 1 | ((struck * 60.0).to_u64() << 1), Drop { shape: .Drop, lit: true, near: false, dots: 3.0 + 3.0 * struck, pitch: 6.4, w: 168.0, h: 168.0, hit: struck }, p) }
+            }
+            // The name wells up out of it, from the left.
+            let wet = 0.12 + 0.88 * ease((now - LANDS).to_f32() / (WELLED - LANDS).to_f32())
+            at(mut v, "name", x, y, w, size * 1.2) { mut v => welling(mut v, w * wet, size, p) }
+            if now < WELLED { return }
+            let late = now - WELLED
+            for k in 0..WOUNDS.len() {
+                if s.still || late < WOUNDS[k].1 / 3 { continue }
+                let t = (late - WOUNDS[k].1 / 3) % DRIPS
+                if !runs(t) { continue }
+                // It falls into the vein.
+                let floor = deep + VEIN * 0.5 - y - size * FEET
+                at(mut v, "drip${k}", x + size * (WOUNDS[k].0 - RUN_W * 0.5), y + size * FEET, size * RUN_W, floor) { mut v => trickle(mut v, t, size, floor, p) }
+            }
+            // The vein under it is the reading of the logs.
+            let work = Job { id: 0, words: "", stage: .Working, tick: now, flow: s.filled }
+            at(mut v, "vein", x, deep, w, VEIN) { mut v => filling(mut v, work, s.still, late, w, p) }
+            promise(mut v, s, late, deep + VEIN, full, p)
+        }
+    }
+}
+
+/// The name, as far as it has welled up.
+priv fn welling(mut v: ui.View<Msg>, w: f32, size: f32, p: Look) {
+    v.row("clip", ui.Box { w: .Fixed(w), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v => lockup(mut v, size, p) }
+}
+
+priv fn filling(mut v: ui.View<Msg>, j: Job, still: bool, late: u64, w: f32, p: Look) {
+    v.col("in", ui.Box { style: v.style(ui.Style { opacity: ease(late.to_f32() / 14.0) }) }) { mut v => vein(mut v, j, still, w, p) }
+}
+
+/// What marrow is for, and what it is doing.
+priv fn promise(mut v: ui.View<Msg>, s: State, late: u64, y: f32, full: f32, p: Look) {
+    v.col("words", ui.Box { w: .Fixed(full), gap: 10.0, pad: ui.Insets { top: y + 22.0 } }) { mut v =>
+        let small = full < 480.0
+        v.row("a", ui.Box { w: .Fixed(full), h: .Fixed(24.0), align: .Center, justify: .Center, gap: 8.0, style: v.style(ui.Style { opacity: risen(late, 6) }) }) { mut v =>
+            word(mut v, "t", if small { "what Claude knows, and if it" } else { "what Claude remembers, and whether it" }, if small { 12.0 } else { 13.0 }, TEXT, p.text)
+            v.row("s", ui.Box { w: .Hug, style: v.style(ui.Style { opacity: risen(late, 16) }) }) { mut v => stamp(mut v, "s", "uses it", 12.0, p) }
+        }
+        v.row("b", ui.Box { w: .Fixed(full), h: .Fixed(20.0), align: .Center, justify: .Center, style: v.style(ui.Style { opacity: risen(late, 24) }) }) { mut v => word(mut v, "t", s.greeting(), 12.0, TEXT, p.dim) }
+    }
+}
+
+/// What marrow is doing behind the welcome.
+fn State.greeting(s: State) -> str {
+    if s.ready { return marrow.count(s.count(.All), "note", "") }
+    if s.reading.logs == 0 { return "looking for Claude Code's logs" }
+    "reading log ${s.reading.log} of ${s.reading.logs}"
+}

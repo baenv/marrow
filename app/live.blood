@@ -137,10 +137,18 @@ priv fn post(mail: u64, next: Option<marrow.Library>, deaf: bool) -> bool needs 
     }
 }
 
-/// Listens until the window closes. Every change goes on screen and in the history.
-pub fn follow(at: Places, known: marrow.Library, mail: u64) needs { std.os.Libc, std.sys.Fs, std.sys.Clock } {
+/// Says how far the reading is. A busy mail misses one, and the next log says it again. False when the window is closing.
+priv fn at_log(mail: u64, r: marrow.view.Reading) -> bool {
+    std.hot.try_with_box_mut<Mail, bool>(mail, |mut m: Mail| { m.reading = r; !m.stop }) ?? true
+}
+
+/// Reads everything for a window that is already open, then listens until it closes. Every change goes on screen
+/// and in the history. A window that closes early stops the reading, and nothing is saved.
+pub fn follow(at: Places, mail: u64) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let ear = Ear.new(at)
-    let lib = known.clone()
+    let lib = scan_while(at, |r: marrow.view.Reading| at_log(mail, r)) ?? return
+    try { save(lib, at)? } catch { std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("marrow: couldn't save the history to $path: $kind") }
+    let _ = post(mail, .Some(lib.present()), false)
     let opened = try { Option.Some(watch.Watch.open(watch.Config.new())?) } catch { std.sys.IoError { .. } => .None }
     match move opened {
         .None => { let _ = post(mail, .None, true) }

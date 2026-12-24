@@ -23,27 +23,9 @@ pub fn look() -> Look {
     }
 }
 
-/// Each kind of note has its own shape.
-@derive(Copy, Eq) enum Shape { Ball, Ring, Drop, Disc, Stack }
-
-priv fn shape_of(k: marrow.Kind) -> Shape {
-    match k { .User => .Ball, .Feedback => .Ring, .Project | .Other => .Drop, .Reference => .Disc, .Index => .Stack }
-}
-
 /// The surface normal of a shape at `(x, y)` in -1..1, or `.None` outside it.
 priv fn normal(s: Shape, x: f32, y: f32) -> Option<(f32, f32, f32)> {
     match s {
-        .Ball => {
-            let d = x * x + y * y
-            if d >= 0.96 { .None } else { .Some((x, y, std.f32.sqrt(1.0 - d))) }
-        }
-        .Ring => {
-            let r = std.f32.sqrt(x * x + y * y)
-            let a = (r - 0.64) / 0.36
-            if a * a >= 0.92 { return .None }
-            let k = if r > 0.001 { a / r } else { 0.0 }
-            .Some((x * k, y * k, std.f32.sqrt(1.0 - a * a)))
-        }
         .Drop => {
             let bx = x / 0.72
             let by = (y - 0.26) / 0.72
@@ -55,21 +37,8 @@ priv fn normal(s: Shape, x: f32, y: f32) -> Option<(f32, f32, f32)> {
             if rx * rx >= 1.0 { return .None }
             .Some((rx * 0.84, -0.54, std.f32.sqrt(1.0 - rx * rx) * 0.84))
         }
-        .Disc => {
-            let wx = x / 1.05
-            let wy = y / 0.46
-            let d = wx * wx + wy * wy
-            if d >= 0.97 { .None } else { .Some((wx * 0.7, wy * 0.9, std.f32.sqrt(1.0 - d))) }
-        }
-        // Three bars: a list.
-        .Stack => {
-            if x < -0.9 || x > 0.9 { return .None }
-            let band = (y + 0.9) / 0.6
-            if band < 0.0 || band >= 3.0 { return .None }
-            let c = (band - std.f32.floor(band) - 0.4) / 0.4
-            if c * c >= 0.95 { return .None }
-            .Some((x * 0.5, c, std.f32.sqrt(1.0 - c * c)))
-        }
+        // The others are cut, not round: `engrave` prints them.
+        _ => .None
     }
 }
 
@@ -85,7 +54,7 @@ priv fn shade(n: (f32, f32, f32)) -> (f32, f32) {
 
 /// One drop. `dots` is its radius in dots; `lit` false prints the pale outline of an unused step.
 /// `hit` runs from 1 to 0 after a strike and throws off a ring of ink.
-@derive(Copy) struct Drop { shape: Shape, lit: bool, near: bool, dots: f32, pitch: f32, w: f32, h: f32, hit: f32 = 0.0 }
+@derive(Copy) struct Drop { shape: Shape, lit: bool, near: bool, dots: f32, pitch: f32, w: f32, h: f32, hit: f32 = 0.0, glow: f32 = 0.0 }
 
 const HALF: u64 = 13
 

@@ -55,7 +55,8 @@ fn State.told(s: State) -> Option<str> {
 /// The last thing heard, in the sidebar. A click opens the note.
 fn ear(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
     if !s.live { return }
-    v.stack("ear", ui.Box { w: .Fixed(w), h: .Fixed(46.0) }) { mut v =>
+    let st = s.side(mut v, 26)
+    v.stack("ear", ui.Box { style: st, w: .Fixed(w), h: .Fixed(46.0) }) { mut v =>
         let hot = s.fresh.len() > 0
         let at: Option<u64> = if s.news is .Some(n) { s.lib.notes.find_index { o => o.id == n.0 } } else { .None }
         let near = at is .Some(_) && v.is_hovered(v.scope_id().child("b"))
@@ -63,7 +64,7 @@ fn ear(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
         v.col("f", ui.Box { h: .Fill, justify: .Center }) { mut v =>
             v.decorative()
             v.row("a", ui.Box { w: .Fixed(w), h: .Fixed(20.0), align: .Center, gap: 6.0 }) { mut v =>
-                v.stack("i", ui.Box { w: .Fixed(14.0), h: .Fixed(18.0) }) { mut v => drop(mut v, if hot { 3 } else { 1 }, Drop { shape: .Drop, lit: true, near: hot, dots: 5.6, pitch: 1.1, w: 14.0, h: 18.0 }, p) }
+                v.stack("i", ui.Box { w: .Fixed(14.0), h: .Fixed(18.0) }) { mut v => let beat = s.knock(0, BEAT); drop(mut v, 1 | (beat << 1), Drop { shape: .Drop, lit: true, near: hot, dots: 5.2 + beat.to_f32() * 0.2, pitch: 1.1, w: 14.0, h: 18.0 }, p) }
                 word(mut v, "t", "live", 12.5, BOLD, p.red)
                 if at is .Some(_) { if s.news is .Some(n) { word(mut v, "d", "${did(n.1)} ${marrow.ago(n.2, s.lib.now)}", 12.0, TEXT, p.dim) } }
             }

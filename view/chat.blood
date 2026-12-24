@@ -364,19 +364,21 @@ fn settle(mut v: ui.View<Msg>, s: State, i: u64, w: f32, p: Look) {
 fn dock(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
     if !s.able { return }
     let open = s.talking && s.jobs.len() > 0
-    v.col("dock", ui.Box { w: .Fixed(w), h: .Fixed(s.dock_height(v.height())) }) { mut v =>
+    let st = s.side(mut v, 34)
+    v.col("dock", ui.Box { style: st, w: .Fixed(w), h: .Fixed(s.dock_height(v.height())) }) { mut v =>
         hline(mut v, "rule", p.line)
-        v.row("ask", ui.Box { w: .Fixed(w), h: .Fixed(ASK - 1.0), align: .Center, gap: 10.0 }) { mut v =>
+        v.stack("ask", ui.Box { w: .Fixed(w), h: .Fixed(ASK - 1.0), pad: ui.Insets { top: 9.0 } }) { mut v =>
             let side: f32 = if s.jobs.len() > 0 { 44.0 } else { 0.0 }
             let st = v.style(ui.Style {
                 font: ui.Font.sized(12.5, TEXT), color: .Some(if s.draft.len() > 0 { p.text } else { p.dim }), caret_ink: .Some(p.red), corners: .Sharp
-                pad: ui.Insets.xy(10.0, 6.0), bg: .Some(p.wash), border_w: 1.0
+                pad: ui.Insets { left: 34.0, right: 10.0, top: 6.0, bottom: 6.0 }, bg: .Some(p.wash), border_w: 1.0
                 border: .Some(if s.draft.len() > 0 { p.red } else { p.edge }), hover_border: .Some(p.dim), pressed_border: .Some(p.wash)
             })
             let label = if w < 480.0 { "ask Claude" } else { "ask Claude: show, check or fix notes  ⌘K" }
             v.field("q", label, s.draft, ui.FieldSpec { w: .Fixed(w - side - (if side > 0.0 { 10.0 } else { 0.0 })), h: .Fixed(32.0), style: st }) { move t => .Draft(move t) }
             v.on_key(.Enter, ui.Mods {}, .Send)
-            if side > 0.0 { press(mut v, "fold", if open { "hide" } else { "show" }, if open { "Hide the answers" } else { "Show the answers" }, .Talk, p) }
+            v.row("i", ui.Box { w: .Hug, h: .Fixed(32.0), align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => v.decorative(); icon(mut v, "l", .Voice, 15.0, if s.draft.len() > 0 || s.working() { .Wet } else { .Near }, p) }
+            if side > 0.0 { v.row("end", ui.Box { h: .Fixed(32.0), align: .Center, justify: .End }) { mut v => press(mut v, "fold", if open { "hide" } else { "show" }, if open { "Hide the answers" } else { "Show the answers" }, .Talk, p) } }
         }
         if open {
             v.scroll("talk", ui.Box { h: .Fill }) { mut v =>

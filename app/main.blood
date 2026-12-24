@@ -37,23 +37,26 @@ priv fn font_dir() -> str needs { std.sys.Process, std.sys.Fs } {
     ""
 }
 
-/// `ui.run` with marrow's own fonts. Given `at`, a second thread follows Claude's files there, from `known` on.
+/// `ui.run` with marrow's own fonts. Given `at`, a second thread reads Claude's files there while the
+/// window shows its welcome, and follows them from then on.
 /// 2 when no window opens.
-priv fn window(move state: marrow.view.State, fonts: str, known: marrow.Library, at: Option<Places>) -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Process } {
+priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) -> u8 needs { ui.WindowHost, std.sys.Stdio, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     let sh = ui.Window.open(1240.0, 800.0, "marrow", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
     for f in marrow.view.FACES { let _ = sh.font(f.0, "$fonts/${f.1}", 0) }
     let scene = ui.Scene.new<marrow.view.Msg>(1240.0, 800.0)
-    if at is .None { sh.run_with(mut scene, mut state, 16, marrow.view.draw, marrow.view.on); return 0 }
+    state.welcome = .Some(0)
+    if at is .None { ui.dispatch_with(mut scene, mut state, .Frame, marrow.view.draw, marrow.view.on); sh.run_with(mut scene, mut state, 16, marrow.view.draw, marrow.view.on); return 0 }
     let from = at ?? return 0
     let mail = std.hot.box_new_shared<Mail>(Mail {})
     let desk = Desk { page: move state, mail }
     desk.page.live = true
     desk.page.able = true
-    sweep(from, known.now)
+    desk.page.ready = false
+    sweep(from, std.sys.Clock.wall().ns / 1_000_000_000)
     scope {
-        let job = fork { follow(from, known, mail) }
+        let job = fork { follow(from, mail) }
         let chat = fork { crew(from, mail, true) }
         let rest = fork { crew(from, mail, false) }
         let fast = fork { amend(from, mail) }
@@ -71,7 +74,7 @@ priv fn window(move state: marrow.view.State, fonts: str, known: marrow.Library,
 
 /// What the thread that listens leaves for the window: the newest library, or that it can't listen.
 /// `out` is what the window wants done, `news` what the threads that run Claude have to tell.
-struct Mail { next: Option<marrow.Library> = .None, deaf: bool = false, stop: bool = false, out: marrow.view.Outbox = marrow.view.Outbox {}, news: Vec<(u64, marrow.Said)> = [] }
+struct Mail { next: Option<marrow.Library> = .None, reading: marrow.view.Reading = marrow.view.Reading {}, deaf: bool = false, stop: bool = false, out: marrow.view.Outbox = marrow.view.Outbox {}, news: Vec<(u64, marrow.Said)> = [] }
 
 /// The page, and the handle of its mail.
 struct Desk { page: marrow.view.State, mail: u64 }
@@ -81,10 +84,11 @@ priv fn desk_draw(d: Desk, mut v: ui.View<marrow.view.Msg>) { marrow.view.draw(d
 priv fn desk_on(mut d: Desk, move msg: marrow.view.Msg, move cmds: ui.Cmds<marrow.view.Msg>) -> ui.Cmds<marrow.view.Msg> {
     if msg is .Listen {
         // `.None` while the other thread writes: the next time is soon enough.
-        let got = std.hot.try_with_box_mut<Mail, (Option<marrow.Library>, bool)>(d.mail, |mut m: Mail| (std.mem.replace<Option<marrow.Library>>(mut m.next, .None), m.deaf))
+        let got = std.hot.try_with_box_mut<Mail, (Option<marrow.Library>, bool, marrow.view.Reading)>(d.mail, |mut m: Mail| (std.mem.replace<Option<marrow.Library>>(mut m.next, .None), m.deaf, m.reading))
         if got is .Some(g) {
             if g.1 { d.page.live = false }
-            if g.0 is .Some(lib) { d.page.take(lib.clone()) }
+            d.page.reading = g.2
+            if g.0 is .Some(lib) { if d.page.ready { d.page.take(lib.clone()) } else { d.page.wake(lib.clone()) } }
         }
         let news = std.hot.try_with_box_mut<Mail, Vec<(u64, marrow.Said)>>(d.mail, |mut m: Mail| std.mem.replace<Vec<(u64, marrow.Said)>>(mut m.news, [])) ?? []
         for n in news { cmds = d.page.hear(n.0, n.1, move cmds) }
@@ -114,13 +118,14 @@ pub fn main() -> u8 {
         let real: Option<Places> = .None
         let lib = if has && args[0] == "--sample" { marrow.view.sample(std.sys.Clock.wall().ns / 1_000_000_000) } else {
             let at = try { places()? } catch { NoHome {} => { std.sys.Stdio.eprintln("marrow: HOME is not set, so it can't find ~/.claude."); return 2 } }
-            let found = scan(at)
-            try { save(found, at)? } catch { std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("marrow: couldn't save the history to $path: $kind") }
-            real = .Some(at)
-            found
+            if has {
+                let found = scan(at)
+                try { save(found, at)? } catch { std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("marrow: couldn't save the history to $path: $kind") }
+                found
+            } else { real = .Some(at); marrow.Library.new(std.sys.Clock.wall().ns / 1_000_000_000) }
         }
         if has && args[0] == "--text" { out(report(lib.present())); return 0 }
-        let code = window(marrow.view.State { lib: lib.present(), bar: 20.0 }, font_dir(), lib, real)
+        let code = window(marrow.view.State { lib: lib.present(), bar: 20.0 }, font_dir(), real)
         if code != 0 { std.sys.Stdio.eprintln("marrow: couldn't open a window. marrow --text prints the same notes here.") }
         code
     }

@@ -1,0 +1,108 @@
+/// marrow's own icons: thirteen dots square, cut by hand for this app, and printed in the same ink as the drop.
+/// Bone, stitch, needle and vessel: each says what it stands for in the words of the body.
+namespace marrow.view
+
+/// A side of an icon, in dots.
+const CUT: u64 = 13
+
+/// Every shape the ink prints. `Drop` is round and has no cut; the others are the pictures below.
+@derive(Copy, Eq) enum Shape { Drop, You, Stitch, Bone, Chain, Spine, Lens, Cross, Play, Stop, Voice, Eye, Shut, Needle, Skull, Dish, Heart, Vessel, Page }
+
+fn shape_of(k: marrow.Kind) -> Shape {
+    match k { .User => .You, .Feedback => .Stitch, .Project | .Other => .Bone, .Reference => .Chain, .Index => .Spine }
+}
+
+fn act_shape(a: marrow.Act) -> Shape {
+    match a { .Loaded => .Spine, .Read => .Eye, .Recalled => .Needle, .Saved => .Dish, .Deleted => .Skull }
+}
+
+priv fn cut(s: Shape) -> str {
+    match s {
+        .Drop => ""
+        // About you
+        .You => ".....###.........#####.......#######......#######......#######.......#####.........###.....................#######....###########.#######################################"
+        // A correction: a cut, sewn up
+        .Stitch => ".............................#...#...#...##..##..##...#...#...#....#...#...#..##########################..#...#...#....#...#...#...##..##..##...#...#...#................"
+        // A project
+        .Bone => ".........##..........####.........#####.......######......######......###.##......###.......#####.......#####........#####........#####.........####..........##........."
+        // A link
+        .Chain => ".......####........######......##...###....##.....##....##.##..##..####.##.##..####.#####..##..##.###...##..##.##....##.....##....###...##......######........####......."
+        // The index, which holds the rest up
+        .Spine => ".....###......###########.##...###...###....###....#.###########.##...###...###....###....#.###########.##...###...###....###....#...#######........###...........#......"
+        // Search
+        .Lens => "...#####.......#######.....##.....##...##..##...##..##.##....##..##.......##..##.......##...##.....##.....########......#####.##...........###...........###...........##"
+        // Close, clear
+        .Cross => "..............##.......##..###.....###...###...###.....###.###.......#####.........###.........#####.......###.###.....###...###...###.....###..##.......##.............."
+        // Replay
+        .Play => ".##...........####.........######.......########.....##########...###########..############.###########..##########...########.....######.......####.........##.........."
+        // Stop
+        .Stop => "............................#########....#########....#########....#########....#########....#########....#########....#########....#########............................"
+        // Ask, and what was said
+        .Voice => "..#########...###########.################.##.##.######.##.##.################.###########...#########.....###..........##...........##............#....................."
+        // Claude opened it
+        .Eye => "..............................#####......###...###...##..###..##.##..#####..####..##.##..####..#####..##.##..###..##...###...###......#####.............................."
+        // Never read
+        .Shut => ".......................................##.........##.##.......##...###...###.....#######.....#..#.#..#...#...#.#...#......#.#............................................"
+        // Added to a message
+        .Needle => "..........##........#.####.......#####.......####........######......######.#....######......######.......#####........####........##..........##...........#............"
+        // Gone
+        .Skull => "...#######.....#########...###########..###########..##..###..##..##..###..##..###..#..###...####.####.....#######......#######......#.#.#.#......#.#.#.#................"
+        // Saved
+        .Dish => "......#...........###..........###.........#####........#####.........###..................##.........#####.......###.###########...#########......#####................."
+        // Keep
+        .Heart => "..###...###...#####.#####.#######################################.###########..###########...#########.....#######.......#####.........###...........#..................."
+        // Flow
+        .Vessel => "##.........#####.......###.###.....###...###...###.....###.###.......#####.........###..........###..........###..........###..........###..........###...........#......"
+        // Notes, and what one says
+        .Page => ".##########...###########..##......###..###########..##.......##..###########..##.......##..###########..##.......##..###########..###########....##...........#........."
+    }
+}
+
+/// Which way the surface of an icon faces at dot `(i, j)`, or `.None` where nothing is printed.
+/// Its edges are bevelled, so the light that falls on the drop falls on it too.
+priv fn carved(art: str, i: u64, j: u64) -> Option<(f32, f32, f32)> {
+    let at = j * CUT + i
+    if art.byte(at) != '#' { return .None }
+    let slope: f32 = 0.52
+    let nx = (if i + 1 == CUT || art.byte(at + 1) != '#' { slope } else { 0.0 }) - (if i == 0 || art.byte(at - 1) != '#' { slope } else { 0.0 })
+    let ny = (if j + 1 == CUT || art.byte(at + CUT) != '#' { slope } else { 0.0 }) - (if j == 0 || art.byte(at - CUT) != '#' { slope } else { 0.0 })
+    .Some((nx, ny, std.f32.sqrt(1.0 - nx * nx - ny * ny)))
+}
+
+/// Prints an icon in the middle of its box, one dot of ink for each dot of the picture, on whole pixels of a
+/// sharp screen so a small one stays crisp. `glow` heats it, which is how an icon beats.
+fn engrave(mut c: ui.canvas.Ctx, d: Drop, p: Look) {
+    let art = cut(d.shape)
+    let pitch = std.num.max(std.f32.floor(d.dots * d.pitch * 4.0 / CUT.to_f32() + 0.35) * 0.5, 1.0)
+    let side = pitch * CUT.to_f32()
+    let (left, top) = (std.f32.floor(d.w - side) * 0.5, std.f32.floor(d.h - side) * 0.5)
+    for j in 0..CUT {
+        for i in 0..CUT {
+            let n = carved(art, i, j) ?? continue
+            let (tone, _) = shade(n)
+            let grain = ((j * 37 + i * 17) % 13).to_f32() / 13.0 - 0.5
+            let heat = tone + grain * 0.14 + d.glow * 0.34
+            let ink = if !d.lit { if d.near { p.dim } else { p.faint } }
+                else if heat > 0.98 { p.shine } else if heat > 0.86 { p.rose } else if heat > 0.62 { p.coral } else if heat < 0.26 { p.deep } else { p.accent }
+            let full = if d.lit { 0.7 + 0.3 * tone } else if d.near { 0.42 + 0.4 * tone } else { 0.2 + 0.4 * tone }
+            dot(mut c, left + (i.to_f32() + 0.5) * pitch, top + (j.to_f32() + 0.5) * pitch, pitch * 0.48 * std.f32.sqrt(full), ink)
+        }
+    }
+}
+
+/// How an icon is printed: wet and red, or dry and grey, a shade lighter under the pointer.
+@derive(Copy, Eq) enum Tint { Wet, Dry, Near }
+
+/// An icon `size` points square.
+fn icon(mut v: ui.View<Msg>, key: str, s: Shape, size: f32, t: Tint, p: Look) {
+    let rev: u64 = match t { .Wet => 1, .Dry => 3, .Near => 5 }
+    v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+        v.decorative()
+        drop(mut v, rev | (shape_no(s) << 3), Drop { shape: s, lit: t is .Wet, near: t is .Near, dots: 6.5, pitch: size / 13.0, w: size, h: size }, p)
+    }
+}
+
+/// A number for each shape, to tell one drawing from another.
+fn shape_no(s: Shape) -> u64 {
+    match s { .Drop => 0, .You => 1, .Stitch => 2, .Bone => 3, .Chain => 4, .Spine => 5, .Lens => 6, .Cross => 7, .Play => 8, .Stop => 9, .Voice => 10, .Eye => 11, .Shut => 12, .Needle => 13, .Skull => 14, .Dish => 15, .Heart => 16, .Vessel => 17, .Page => 18 }
+}

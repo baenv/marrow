@@ -142,21 +142,22 @@ fn search(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
     let busy = s.find.len() > 0
     // A finger needs a taller box than a pointer.
     let (h, out): (f32, f32) = if v.width() < 720.0 { (44.0, 44.0) } else { (30.0, 30.0) }
-    v.row("find", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, gap: 2.0 }) { mut v =>
+    v.stack("find", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         let st = v.style(ui.Style {
             font: ui.Font.sized(12.5, TEXT), color: .Some(if busy { p.text } else { p.dim }), caret_ink: .Some(p.red), corners: .Sharp
-            pad: ui.Insets.xy(10.0, 6.0), bg: .Some(p.wash), border_w: 1.0
+            pad: ui.Insets { left: 32.0, right: 10.0, top: 6.0, bottom: 6.0 }, bg: .Some(p.wash), border_w: 1.0
             border: .Some(if busy { p.red } else { p.edge }), hover_border: .Some(p.dim), pressed_border: .Some(p.wash)
         })
         let label = if s.bar > 0.0 { "search notes  ⌘F" } else { "search notes" }
         v.field("q", label, s.find, ui.FieldSpec { w: .Fixed(if busy { w - out - 2.0 } else { w }), h: .Fixed(h), style: st }) { move t => .Find(move t) }
-        if busy {
+        v.row("i", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => v.decorative(); icon(mut v, "l", .Lens, 14.0, if busy { .Wet } else { .Near }, p) }
+        if busy { v.row("end", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v =>
             v.stack("x", ui.Box { w: .Fixed(out), h: .Fixed(h) }) { mut v =>
                 let near = v.is_hovered(v.scope_id().child("b"))
                 hit(mut v, "Clear the search", ui.Style { bg: .Some(ui.Color.clear()) }, false, .Find(""))
-                v.row("f", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); word(mut v, "t", "×", 15.0, BOLD, if near { p.text } else { p.red }) }
+                v.row("f", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); icon(mut v, "t", .Cross, 14.0, if near { .Near } else { .Wet }, p) }
             }
-        }
+        } }
     }
 }
 
@@ -180,7 +181,8 @@ fn kinds(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
     // The counts give way first when the row is short.
     let counts = bare + full + 10.0 * shown.to_f32() <= w
     let gap = std.num.clamp((w - bare - (if counts { full } else { 0.0 })) / (shown - 1).to_f32(), 2.0, 18.0)
-    v.row("kinds", ui.Box { w: .Fixed(w), h: .Fixed(filters(w)), align: .Center, gap }) { mut v =>
+    let st = s.come(mut v, FILTERS + 3)
+    v.row("kinds", ui.Box { style: st, w: .Fixed(w), h: .Fixed(filters(w)), align: .Center, gap }) { mut v =>
         for i in 0..shown {
             let k = all[i].0
             let here = s.kind == .Some(k)
@@ -192,7 +194,7 @@ fn kinds(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
                 v.row("f", ui.Box { h: .Fill, align: .Center, gap: 3.0 }) { mut v =>
                     v.decorative()
                     let lit = here || near || s.kind is .None
-                    v.stack("i", ui.Box { w: .Fixed(17.0), h: .Fixed(18.0) }) { mut v => drop(mut v, if lit { 3 } else { 1 }, Drop { shape: shape_of(k), lit, near: false, dots: 6.6, pitch: 1.1, w: 17.0, h: 18.0 }, p) }
+                    v.stack("i", ui.Box { w: .Fixed(17.0), h: .Fixed(18.0) }) { mut v => icon(mut v, "k", shape_of(k), 16.0, if here || s.kind is .None { .Wet } else if near { .Near } else { .Dry }, p) }
                     word(mut v, "t", names[i], size, TEXT, if here { p.red } else if near { p.text } else { p.dim })
                     if tail.len() > 0 { word(mut v, "k", tail, size, if here { BOLD } else { TEXT }, if here { p.red } else { p.faint }) }
                 }
