@@ -10,7 +10,7 @@ const thumb = (p, y) => p.poly('r', 8, y(10), 12, y(2), 15, y(2), 15, y(8), 21, 
 const I = (kind, name, tags, draw, more) => ({ kind, name, tags, draw, ...more })
 
 export const icons = [
-  I('blood', 'real-heart', 'anatomy organ beat pump', heart, { n: 40 }),
+  I('blood', 'real-heart', 'anatomy organ beat pump', heart, { n: 48 }),
   I('blood', 'drop', 'blood bleed', p => p.oval('r', 12, 13.6, 6.6).poly('r', 12, 1, 17.6, 10.4, 6.4, 10.4)),
   I('blood', 'heartbeat', 'pulse ecg alive', (p, t) => { p.line('d', 1, 1, 12, 23, 12); const x = 1 + t * 26; p.line('r', 2, 1, 12, 6, 12, 8.5, 7, 12, 18.5, 15, 3, 17.5, 12, 23, 12); p.oval('w', x, 12, 1.3) }, { still: .9 }),
   I('blood', 'blood-bag', 'donate hospital transfusion', (p, t) => { p.box('w', 10, 1, 4, 3).oval('w', 12, 11, 7.5, 8.5).box('w', 5, 4, 14, 13).box('d', 6.5, 5.5, 11, 11).put('r', (x, y) => x > 6.5 && x < 17.5 && y > 8 + .8 * wave(t + x / 11) && y < 17).box('W', 11, 10, 2, 6).box('W', 9, 12, 6, 2).box('r', 11, 19, 2, 2) }),

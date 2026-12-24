@@ -73,14 +73,16 @@ export function print(icon, t = icon.still ?? .3) {
     if (!m) continue
     if (FLAT[m]) { out.push([x, y, 1, FLAT[m]]); continue }
     // How the surface leans: away from its own nearest edges.
-    let [nx, ny] = pen.lean?.[y * N + x] ?? [0, 0]
-    if (!pen.lean) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if ((i || j) && at(x + i, y + j) != m && !FLAT[at(x + i, y + j)]) { const w = 1 / (i * i + j * j); nx += i * w; ny += j * w }
-    if (!pen.lean) { const l = Math.hypot(nx, ny), s = Math.min(l * .3, .86) / (l || 1); nx *= s; ny *= s }
-    const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny))
+    let nx = 0, ny = 0
+    if (!pen.heat) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if ((i || j) && at(x + i, y + j) != m && !FLAT[at(x + i, y + j)]) { const w = 1 / (i * i + j * j); nx += i * w; ny += j * w }
+    const l = Math.hypot(nx, ny), s = Math.min(l * .3, .86) / (l || 1)
+    nx *= s; ny *= s
+    const nz = Math.sqrt(1 - nx * nx - ny * ny)
     const lit = Math.max(0, -.5 * nx - .62 * ny + .6 * nz)
-    const heat = .1 + .72 * lit + .22 * lit ** 6 + .14 * (noise(x, y) - .5) + (m == 'r' ? .1 * knock : 0) + (m == 'w' ? .16 : 0)
+    // A picture that knows its own light, like the heart, says so.
+    const heat = pen.heat ? pen.heat[y * N + x] : .1 + .72 * lit + .22 * lit ** 6 + .14 * (noise(x, y) - .5) + (m == 'r' ? .1 * knock : 0) + (m == 'w' ? .16 : 0)
     const k = heat > .98 ? 5 : heat > .84 ? 4 : heat > .66 ? 3 : heat > .4 ? 2 : heat > .24 ? 1 : 0
-    out.push([x, y, Math.min(1, .74 + .34 * lit), INK[m][k]])
+    out.push([x, y, pen.heat ? 1 : Math.min(1, .74 + .34 * lit), INK[m][k]])
   }
   if (!icon.dry) wounds(c, seed, N).forEach((f, i) => {
     const u = (t + i * .37 + noise(seed, i)) % 1, grown = Math.min(1, u / .62), ink = INK.r

@@ -357,7 +357,7 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
     let foot: f32 = if f.more > 0 { 24.0 } else { 0.0 }
     let tall = h - head - foot
     let step = std.num.min(tall / n.to_f32(), 44.0)
-    let big = std.num.clamp(std.num.min((h - 30.0) / (HEART_UP + HEART_DOWN), (w - left - right) * 0.24), 26.0, 86.0)
+    let big = std.num.clamp(std.num.min((h - 30.0) / (HEART_UP + HEART_DOWN), (w - left - right) * 0.24), 26.0, 100.0)
     // Few vessels stay at the top, under the column heads, but leave the heart its height.
     let top = std.num.max(head + std.num.min((tall - step * n.to_f32()) * 0.5, 22.0), std.num.min(big * HEART_UP + 26.0, h - big * HEART_DOWN) - step * n.to_f32() * 0.5)
     // Where vessels meet the heart: the height of its atria.
