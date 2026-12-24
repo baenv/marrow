@@ -6,7 +6,7 @@ namespace marrow.view
 
 /// `Look` goes to the list with a filter on; `Replay` starts or stops it; `Frame` moves the ink on.
 /// `Listen` comes back while the app follows the logs. `Find` and `Kind` narrow every page, `Seek` goes to the search box; `Whole` and `Log` unfold the panel.
-@derive(Eq) pub enum Msg { Project(u64), Show(Tab), Look(Tab), Go(Page), Open(u64), Close, Replay, Frame, Find(str), Kind(Option<marrow.Kind>), Seek, Whole, Log, Clear, Via(marrow.Act), Listen, Draft(str), Send, Resolve(u64), Stop(u64), Undo(u64), Talk, Ask }
+@derive(Eq) pub enum Msg { Project(u64), Show(Tab), Look(Tab), Go(Page), Open(u64), Close, Replay, Frame, Find(str), Kind(Option<marrow.Kind>), Seek, Whole, Log, Clear, Via(marrow.Act), Listen, Draft(str), Send, Resolve(u64), Stop(u64), Undo(u64), Talk, Ask, Proof(u64), Write(u64), Pick(u64, u64, u64), Reply(u64), Only(marrow.Advice) }
 
 pub struct State {
     pub lib: marrow.Library
@@ -21,6 +21,8 @@ pub struct State {
     pub found: Vec<u8> = []
     /// Of the used notes, only those Claude opened, or those added to a message.
     pub via: Option<marrow.Act> = .None
+    /// Of the notes that need care, only those to fix, or those to check.
+    pub only: Option<marrow.Advice> = .None
     /// The panel shows all of the note's text, and all of its uses.
     pub whole: bool = false
     pub log: bool = false
@@ -394,7 +396,7 @@ priv fn tabs(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
         let k = s.count(t.0)
         // Flow can ask for the notes that went one way; the tab says so.
         let used = if s.via is .Some(a) { if a is .Read { "opened" } else { "added" } } else { "used" }
-        let name = if t.0 is .Used { used } else if tight && t.0 is .Unused { "never" } else if tight && t.0 is .Care { "care" } else { t.1 }
+        let name = if t.0 is .Used { used } else if t.0 is .Care && s.only is .Some(_) { if s.only == .Some(.Fix) { "to fix" } else { "to check" } } else if tight && t.0 is .Unused { "never" } else if tight && t.0 is .Care { "care" } else { t.1 }
         // A tab with nothing in it stays while it's the one on screen.
         if t.0 is .Gone && k == 0 && s.tab != t.0 { name = "" }
         names.push(name.clone())
@@ -560,7 +562,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     kinds(mut v, s, w, p)
                     hline(mut v, "rule", p.line)
                     lead(mut v, act, w, p)
-                    flow(mut v, s, w, std.num.max(tall - used - filters(w) - 1.0 - LEAD - BARS - 34.0 - 16.0 - s.dock_height(), 220.0), p)
+                    flow(mut v, s, w, std.num.max(tall - used - filters(w) - 1.0 - LEAD - BARS - 34.0 - 16.0 - s.dock_height(tall), 220.0), p)
                     v.spacer("air", .Fill, .Fixed(8.0))
                     timeline(mut v, s, w, p)
                 } else {
@@ -581,7 +583,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn State.clear(mut s: State) { s.find = ""; s.kind = .None; s.via = .None; s.sift() }
+priv fn State.clear(mut s: State) { s.find = ""; s.kind = .None; s.via = .None; s.only = .None; s.sift() }
 
 /// Keeps drawing until the ink settles.
 priv fn stir(mut s: State, mut cmds: ui.Cmds<Msg>) {
@@ -592,9 +594,10 @@ priv fn stir(mut s: State, mut cmds: ui.Cmds<Msg>) {
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .Project(i) => { s.project = i; s.open = .None; s.replay = .None; s.tick = 0; if s.page is .Flow { stir(mut s, mut cmds) } }
-        .Show(t) => { s.tab = t; s.via = .None; s.open = .None; s.age = 0; stir(mut s, mut cmds) }
-        .Look(t) => { s.page = .Notes; s.tab = t; s.via = .None; s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
-        .Via(a) => { s.page = .Notes; s.tab = .Used; s.via = .Some(a); s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
+        .Show(t) => { s.tab = t; s.via = .None; s.only = .None; s.open = .None; s.age = 0; stir(mut s, mut cmds) }
+        .Look(t) => { s.page = .Notes; s.tab = t; s.via = .None; s.only = .None; s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
+        .Only(a) => { s.page = .Notes; s.tab = .Care; s.only = .Some(a); s.via = .None; s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
+        .Via(a) => { s.page = .Notes; s.tab = .Used; s.only = .None; s.via = .Some(a); s.open = .None; s.replay = .None; s.age = 0; stir(mut s, mut cmds) }
         // Flow has no chip for the index, so that filter would be stuck on.
         .Go(page) => { s.page = page; if page is .Flow && s.kind == .Some(.Index) { s.kind = .None }; s.open = .None; s.replay = .None; s.age = 0; s.tick = 0; stir(mut s, mut cmds) }
         .Open(i) => { s.open = if s.open == .Some(i) { .None } else { .Some(i) }; s.whole = s.find.len() > 0; s.log = false; s.age = 0; stir(mut s, mut cmds) }
@@ -612,6 +615,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Resolve(i) => s.resolve(i)
         .Stop(id) => s.stop(id)
         .Undo(id) => { s.out.undos.push(id); if s.jobs.find_index({ j => j.id == id }) is .Some(j) { s.jobs[j].changed = [] } }
+        .Write(id) => { if s.jobs.find_index({ j => j.id == id }) is .Some(j) { if s.jobs[j].stage is .Held && !s.jobs[j].sent { s.jobs[j].sent = true; s.out.writes.push(id) } } }
+        .Pick(id, q, o) => s.pick(id, q, o)
+        .Reply(id) => s.reply(id)
+        .Proof(id) => { if s.jobs.find_index({ j => j.id == id }) is .Some(j) { s.jobs[j].whole = !s.jobs[j].whole } }
         .Talk => { s.talking = !s.talking }
         .Ask => cmds.focus(ui.key("root").child("main").child("dock").child("ask").child("q"))
         .Whole => { s.whole = !s.whole }
@@ -623,7 +630,9 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.page is .Flow { s.tick += 1 }
             for i in 0..s.fresh.len() { s.fresh[i].age += 1 }
             s.fresh.retain { f => f.age < LINGER }
-            s.moving = s.age < REST || s.page is .Flow || s.fresh.len() > 0
+            let pumping = false
+            for i in 0..s.jobs.len() { if s.jobs[i].pump() { pumping = true } }
+            s.moving = s.age < REST || s.page is .Flow || s.fresh.len() > 0 || pumping
             if s.moving { cmds.after(FRAME, .Frame) }
         }
     }

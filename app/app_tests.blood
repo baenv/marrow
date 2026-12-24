@@ -186,3 +186,35 @@ test "changes go from the copies to the notes, and back" {
 test "Claude may read a project, but not the whole home folder" {
     assert readable(at(), ["/", "/h", "/h/work/shop", "/home"]) == ["/h/work/shop", "/home"]
 }
+
+test "a proof has to be where Claude says it is" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        put("/h/work/shop/package.json", "{\"packageManager\":\"pnpm@9\"}")?
+        put("/h/secret.txt", "pnpm@9")?
+        let t = marrow.Test { question: "add zod", right: "pnpm", file: "/h/work/shop/package.json", quote: "pnpm@9" }
+        let c: Vec<marrow.Change> = [marrow.Change { id: "x/memory/a.md", old: "npm, vitest", new: "pnpm, vitest" }]
+        assert proven(t, "/h/work/shop", c, [])
+        assert !proven(marrow.Test { quote: "yarn@4", ..t.clone() }, "/h/work/shop", c, [])
+        assert !proven(marrow.Test { file: "/h/secret.txt", ..t.clone() }, "/h/work/shop", c, [])
+        assert !proven(t, "", c, [])
+        assert proven(marrow.Test { file: "message", quote: "one line", ..t.clone() }, "", c, ["commit in one line"])
+        assert proven(marrow.Test { file: "note", quote: "vitest", ..t.clone() }, "", c, [])
+        put("/w/old/$SHOP/memory/a.md", "one")?
+        put("/w/new/$SHOP/memory/a.md", "two")?
+        put("/w/old/$SHOP/memory/b.md", "same")?
+        put("/w/new/$SHOP/memory/b.md", "same")?
+        let found = changes_in("/w", [SHOP])
+        assert found.len() == 1 && found[0].old == "one" && found[0].new == "two"
+        // Who answers finds the notes at a full path that doesn't say which side it is, and no deleted ones.
+        put("/w/new/$SHOP/memory/gone.md", "")?
+        seat("/w/new", "/w/b", SHOP)?
+        assert read_text("/w/b/$SHOP/memory/a.md") == "two" && !std.sys.Fs.exists("/w/b/$SHOP/memory/gone.md")?
+        assert marrow.sit_paper("/w/b/$SHOP/memory", "", []).contains("/w/b/$SHOP/memory/FILE.md")
+        // Held back, then written anyway, then undone.
+        put("$ROOT/$SHOP/memory/a.md", "one")?
+        put("$ROOT/$SHOP/memory/c.md", "three")?
+        hold("/h/.marrow/held/7", [found[0].clone(), marrow.Change { id: "$SHOP/memory/c.md", old: "three", new: "" }])?
+        assert let_go(at(), 7)?.len() == 2 && read_text("$ROOT/$SHOP/memory/a.md") == "two" && !std.sys.Fs.exists("$ROOT/$SHOP/memory/c.md")?
+        assert take_back(at(), "/h/.marrow/undo/7")? == 0 && read_text("$ROOT/$SHOP/memory/a.md") == "one" && read_text("$ROOT/$SHOP/memory/c.md") == "three"
+    }
+}

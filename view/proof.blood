@@ -1,0 +1,128 @@
+/// The blood that runs while Claude works, and the test of what it changed.
+namespace marrow.view
+
+/// Frames in which a finished request settles: the drop bursts, then the answers land one by one.
+const SETTLE: u64 = 120
+const VEIN: f32 = 30.0
+/// Pulses in the vein at a time, and how far they go in a frame.
+const PULSES: u64 = 3
+const RUSH: f32 = 3.4
+
+/// How far along a request is, 0 to 1. Claude doesn't say how many steps it will take, so each one adds less.
+fn Job.reached(j: Job) -> f32 {
+    if j.stage is .Waiting { return 0.0 }
+    if !j.busy() { return 1.0 }
+    if j.trying > 0 { return std.num.min(0.5 + 0.14 * j.trying.to_f32(), 0.95) }
+    0.06 + 0.44 * (1.0 - std.f32.exp(0.0 - j.steps.to_f32() / 4.0))
+}
+
+/// One frame of a request. False once it is at rest.
+fn Job.pump(mut j: Job) -> bool {
+    if j.busy() {
+        j.tick += 1
+        j.flow += (j.reached() - j.flow) * 0.05
+        return true
+    }
+    if j.ended < SETTLE { j.ended += 1 }
+    j.ended < SETTLE
+}
+
+/// A vein that fills as the work gets on, with a pulse in it and a drop at its head.
+fn vein(mut v: ui.View<Msg>, j: Job, still: bool, w: f32, p: Look) {
+    v.stack("vein", ui.Box { w: .Fixed(w), h: .Fixed(VEIN) }) { mut v =>
+        v.decorative()
+        let r = Run { x0: 2.0, y0: 9.0, x1: w - 4.0, y1: 19.0 }
+        let head = r.x0 + (r.x1 - r.x0) * (if still { j.reached() } else { j.flow })
+        vessel(mut v, "dry", w, VEIN, r, 2.0, .Dry, w, p)
+        if head > r.x0 + SCREEN { vessel(mut v, "wet", w, VEIN, r, 3.6, .Fresh, head, p) }
+        if j.stage is .Waiting { return }
+        if !still {
+            let lap = r.x1 - r.x0 + 90.0
+            for m in 0..PULSES {
+                let far = j.tick.to_f32() * RUSH + m.to_f32() * lap / PULSES.to_f32()
+                let x = r.x0 + far - std.f32.floor(far / lap) * lap
+                if x < head { pulse(mut v, "p$m", w, VEIN, r, 3.6, x, p) }
+            }
+        }
+        let size = 4.0 + (if still { 0.0 } else { 1.5 * thump(j.tick % BEAT) })
+        at(mut v, "head", std.num.min(head, w - DRIP * 0.5) - DRIP * 0.5, r.y(head) - DRIP * 0.5, DRIP, DRIP) { mut v => fleck(mut v, size, p) }
+    }
+}
+
+/// The drop before a request: it beats while Claude works, and bursts once when that is done.
+fn heart(mut v: ui.View<Msg>, j: Job, still: bool, p: Look) {
+    let busy = j.stage is .Working
+    let beat = if busy && !still { thump(j.tick % BEAT) } else { 0.0 }
+    let hit = if still || busy || j.ended >= REST || !(j.stage is .Done) { 0.0 } else { std.f32.exp(0.0 - j.ended.to_f32() / 9.0) }
+    let dots = 5.4 + 1.6 * beat + 1.4 * hit
+    let lit = busy || j.stage is .Done
+    let rev = 1 | (if lit { 2u64 } else { 0u64 }) | ((dots * 16.0).to_u64() << 2) | ((hit * 60.0).to_u64() << 12)
+    v.stack("i", ui.Box { w: .Fixed(18.0), h: .Fixed(20.0) }) { mut v => drop(mut v, rev, Drop { shape: .Drop, lit, near: busy, dots, pitch: 1.1, w: 18.0, h: 20.0, hit }, p) }
+}
+
+priv fn mark_word(m: marrow.Mark) -> str { match m { .Right => "right", .Wrong => "wrong", .Unsure => "didn't know" } }
+
+const BEAD_W: f32 = 24.0
+
+/// One side of the test: a drop for each question, full when the answer was right.
+priv fn score(mut v: ui.View<Msg>, key: str, name: str, marks: Vec<marrow.Mark>, from: u64, since: u64, w: f32, p: Look) {
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(26.0), align: .Center }) { mut v =>
+        v.row("w", ui.Box { w: .Fixed(58.0) }) { mut v => word(mut v, "t", name, 12.5, BOLD, p.dim) }
+        for i in 0..std.num.min(marks.len(), 9) {
+            let lit = marks[i] is .Right
+            // Each lands a moment after the one before it.
+            let land = from + i * 9
+            let age = if since > land { since - land } else { 0 }
+            let hit = if since >= SETTLE || age == 0 || !lit { 0.0 } else { std.f32.exp(0.0 - age.to_f32() / 9.0) }
+            let dots = if since < land { 1.4 } else { 6.4 + 1.2 * hit }
+            let rev = 1 | (if lit { 2u64 } else { 0u64 }) | ((dots * 16.0).to_u64() << 2) | ((hit * 60.0).to_u64() << 12)
+            v.stack("m$i", ui.Box { w: .Fixed(BEAD_W), h: .Fixed(26.0) }) { mut v => v.decorative(); drop(mut v, rev, Drop { shape: .Drop, lit, near: false, dots, pitch: 1.4, w: BEAD_W, h: 26.0, hit }, p) }
+        }
+        let good = marks.count { m => m is .Right }
+        v.row("n", ui.Box { w: .Hug, pad: ui.Insets { left: 8.0 } }) { mut v => word(mut v, "t", "$good of ${marks.len()} right", 12.5, TEXT, if good == marks.len() { p.text } else { p.dim }) }
+    }
+}
+
+priv fn side(mut v: ui.View<Msg>, key: str, name: str, m: marrow.Mark, said: str, w: f32, p: Look) {
+    quote(mut v, key, name, "${mark_word(m)}: $said", [], 3, w, if m is .Right { p.red } else { p.dim }, p)
+}
+
+/// The test of a change: the score, then each question with both answers. The proofs and the changed lines unfold.
+fn trial(mut v: ui.View<Msg>, j: Job, t: marrow.Trial, still: bool, w: f32, p: Look) {
+    let since = if still { SETTLE } else { j.ended }
+    v.col("trial", ui.Box { w: .Fixed(w), gap: 4.0, pad: ui.Insets { top: 4.0, bottom: 6.0 } }) { mut v =>
+        para(mut v, "verdict", t.verdict(), w, 12.5, BOLD, if t.worse() || t.broken { p.red } else { p.text })
+        if t.tests.len() > 0 && !t.broken {
+            score(mut v, "was", "before", [q.was for q in t.tests], 0, since, w, p)
+            score(mut v, "now", "after", [q.is_now for q in t.tests], t.tests.len() * 9 + 12, since, w, p)
+            for i in 0..t.tests.len() {
+                let q: view marrow.Test = t.tests[i]
+                v.col_ix(i, ui.Box { w: .Fixed(w), gap: 3.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
+                    para(mut v, "q", "${i + 1}. ${q.question}", w, 12.5, TEXT, p.text)
+                    if q.yours { word(mut v, "y", "you asked this before", 12.0, TEXT, p.faint) }
+                    side(mut v, "b", "before", q.was, q.before, w, p)
+                    side(mut v, "a", "after", q.is_now, q.after, w, p)
+                    if j.whole { quote(mut v, "p", "proof", "${if q.file == "message" { "your message" } else if q.file == "note" { "both versions" } else { last_part(q.file) }}: ${q.quote}", [], 3, w, p.dim, p) }
+                }
+            }
+        }
+        if j.whole {
+            if t.left > 0 { para(mut v, "left", "${marrow.count(t.left, "question", "")} left out: marrow didn't find the proof.", w, 12.0, TEXT, p.faint) }
+            for i in 0..t.changes.len() {
+                let c: view marrow.Change = t.changes[i]
+                let (out, into) = c.lines()
+                v.col("c$i", ui.Box { w: .Fixed(w), gap: 2.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
+                    word(mut v, "f", "${last_part(c.id)}${if c.new.len() == 0 { ", deleted" } else if c.old.len() == 0 { ", new" } else { "" }}", 12.5, BOLD, p.text)
+                    for k in 0..std.num.min(out.len(), 12) { quote(mut v, "o$k", "-", out[k], [], 4, w, p.dim, p) }
+                    for k in 0..std.num.min(into.len(), 12) { quote(mut v, "n$k", "+", into[k], [], 4, w, p.red, p) }
+                }
+            }
+        }
+        press(mut v, "whole", if j.whole { "hide proof and changes" } else { "show proof and changes" }, if j.whole { "Hide the proof and the changed lines" } else { "Show the proof and the changed lines" }, .Proof(j.id), p)
+    }
+}
+
+fn last_part(path: str) -> str {
+    let at = std.text.rfind(path, "/") ?? return path.clone()
+    path[at + 1..path.len()].clone()
+}

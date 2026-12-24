@@ -47,7 +47,8 @@ pub fn excerpt(text: str) -> str {
 priv fn words(line: [u8], role: str) -> str {
     let v = std.json.Value.parse_bytes(line) ?? return ""
     if field(v, "type") != role { return "" }
-    if v.get_view("isMeta") is .Some(m) { if m.as_bool() ?? false { return "" } }
+    // Claude Code writes these two in the user's name: side notes, and the summary of a long session.
+    for k in ["isMeta", "isCompactSummary"] { if v.get_view(k) is .Some(m) { if m.as_bool() ?? false { return "" } } }
     let msg = v.get_view("message") ?? return ""
     let content = msg.get_view("content") ?? return ""
     if content.as_str() is .Some(s) { return if s.starts_with("<") { "" } else { s } }

@@ -433,3 +433,94 @@ test "resolve works on its note in the background, and can be stopped and undone
     let _ = s.hear(second, .Changed(["a/memory/b.md"]), ui.Cmds.new<Msg>())
     assert s.jobs[1].changed.len() == 1 && s.jobs[1].answer.starts_with("Stopped too late")
 }
+
+test "the blood runs while Claude works, and the test shows what the fix did" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.able = true
+    s.draft = "fix the npm notes"
+    let _ = on(mut s, .Send, ui.Cmds.new<Msg>())
+    let id = s.jobs[0].id
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    told(mut s, id, .Start)
+    assert s.moving
+    let fill: f32 = 0.0
+    for said in [marrow.Said.Step("reading a.md"), .Step("changing a.md"), .Trying("writing test questions"), .Trying("grading the answers")] {
+        told(mut s, id, said)
+        for _ in 0..40 { let _ = on(mut s, .Frame, ui.Cmds.new<Msg>()) }
+        assert s.moving && s.jobs[0].flow > fill && s.jobs[0].flow < 1.0
+        fill = s.jobs[0].flow
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+    let q = marrow.Test { question: "add zod", right: "pnpm", file: "/p/package.json", quote: "pnpm@9", yours: true, before: "npm install zod", after: "pnpm add zod", was: .Wrong, is_now: .Right }
+    let t = marrow.Trial { tests: [q.clone()], changes: [marrow.Change { id: "p/memory/a.md", old: "npm", new: "pnpm" }], left: 1 }
+    told(mut s, id, .Tried(t))
+    told(mut s, id, .Changed(["p/memory/a.md"]))
+    told(mut s, id, .End { ok: true, words: "" })
+    assert s.jobs[0].stage is .Done
+    for f in 0..SETTLE + REST {
+        let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
+        if f % 20 == 0 { w.invalidate(); let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw) }
+    }
+    // It comes to rest, so an idle window costs nothing.
+    assert !s.moving
+    let _ = on(mut s, .Proof(id), ui.Cmds.new<Msg>())
+    assert s.jobs[0].whole
+    for page in [Page.Notes, .Flow] {
+        s.page = page
+        for size in [1180.0f32, 800.0, 390.0] { let win = ui.Scene.open<Msg>(8192, size, 700.0); let _ = win.step_with(s, mut sh, ui.OutlineText {}, draw) }
+    }
+    s.draft = "again"
+    let _ = on(mut s, .Send, ui.Cmds.new<Msg>())
+    let second = s.jobs[1].id
+    told(mut s, second, .Tried(marrow.Trial { tests: [marrow.Test { was: .Right, is_now: .Unsure, ..q.clone() }] }))
+    told(mut s, second, .End { ok: true, words: "" })
+    assert s.jobs[1].stage is .Held && s.jobs[1].changed.len() == 0
+    // You may know better than the test.
+    for _ in 0..2 { let _ = on(mut s, .Write(second), ui.Cmds.new<Msg>()) }
+    assert s.out.writes == [second]
+    told(mut s, second, .Changed(["p/memory/a.md"]))
+    assert s.jobs[1].stage is .Done && s.jobs[1].changed.len() == 1
+}
+
+test "Claude's questions are buttons, and the answers go back to it" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.able = true
+    s.draft = "ask me what to fix"
+    let _ = on(mut s, .Send, ui.Cmds.new<Msg>())
+    let id = s.jobs[0].id
+    told(mut s, id, .Start)
+    told(mut s, id, .Text("[[pick Which notes? | alpha | beta | gamma]]\n[[ask How? | merge them | keep both]]\n[[ask Too few? | one]]"))
+    told(mut s, id, .End { ok: true, words: "" })
+    assert s.jobs[0].asks.len() == 2 && s.jobs[0].answer == ""
+    let _ = on(mut s, .Reply(id), ui.Cmds.new<Msg>())
+    assert !s.jobs[0].replied
+    for m in [Msg.Pick(id, 0, 0), .Pick(id, 0, 2), .Pick(id, 1, 1), .Pick(id, 1, 0), .Pick(id, 9, 9)] { let _ = on(mut s, m.clone(), ui.Cmds.new<Msg>()) }
+    assert s.jobs[0].asks[0].picked == [true, false, true] && s.jobs[0].asks[1].picked == [true, false]
+    for size in [1180.0f32, 390.0] { let win = ui.Scene.open<Msg>(8192, size, 700.0); let _ = win.step_with(s, mut sh, ui.OutlineText {}, draw) }
+    let _ = on(mut s, .Reply(id), ui.Cmds.new<Msg>())
+    assert s.jobs[0].replied && s.jobs.len() == 2 && s.jobs[1].words == "alpha, gamma, merge them"
+    assert s.out.orders[1].prompt.contains("Which notes? alpha; gamma") && s.out.orders[1].prompt.contains("you asked: How?")
+    // One question with one answer needs no second click.
+    let next = s.jobs[1].id
+    told(mut s, next, .Text("[[ask Run `pnpm test`? | yes | no]]"))
+    assert s.jobs[1].asks[0].question == "Run pnpm test?"
+    told(mut s, next, .End { ok: true, words: "" })
+    let _ = on(mut s, .Pick(next, 0, 0), ui.Cmds.new<Msg>())
+    assert s.jobs.len() == 3 && s.jobs[2].words == "yes"
+}
+
+test "the notes to fix can be shown without those to check" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    let both = s.count(.Care)
+    let _ = on(mut s, .Only(.Fix), ui.Cmds.new<Msg>())
+    let fix = s.count(.Care)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Only(.Review), ui.Cmds.new<Msg>())
+    assert fix > 0 && s.count(.Care) > 0 && fix + s.count(.Care) == both
+    let _ = on(mut s, .Show(.Care), ui.Cmds.new<Msg>())
+    assert s.count(.Care) == both
+}

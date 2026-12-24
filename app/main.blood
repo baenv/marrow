@@ -93,6 +93,7 @@ priv fn desk_on(mut d: Desk, move msg: marrow.view.Msg, move cmds: ui.Cmds<marro
             for o in d.page.out.orders { m.out.orders.push(o.clone()) }
             for i in d.page.out.stops { m.out.stops.push(i) }
             for i in d.page.out.undos { m.out.undos.push(i) }
+            for i in d.page.out.writes { m.out.writes.push(i) }
             for c in d.page.out.checked { m.out.checked.push(c.clone()) }
             true
         })

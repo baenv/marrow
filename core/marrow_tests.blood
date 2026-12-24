@@ -11,6 +11,7 @@ const DIR: str = "/Users/b/.claude/projects/-Users-b-work-shop/memory"
 test "a log gives the question, the read and the answer" {
     let log = ""
     log.push(log_line("user", say_text("Which package manager?"), "2026-12-20T08:00:00.000Z"))
+    log.push(std.text.replace(log_line("user", say_text("This session is being continued"), "2026-12-20T08:00:01.000Z"), "\"cwd\"", "\"isCompactSummary\":true,\"cwd\""))
     log.push(log_line("assistant", tool("Read", "\"file_path\":\"$DIR/pnpm.md\""), "2026-12-20T08:00:05.000Z"))
     log.push(log_line("user", "{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"content\":\"$DIR/pnpm.md says pnpm\"}", "2026-12-20T08:00:06.000Z"))
     log.push(log_line("assistant", say_text("Use pnpm,\\nnot npm."), "2026-12-20T08:00:09.000Z"))
@@ -199,4 +200,31 @@ test "a note Claude found right is kept, and the history knows" {
     lib.now = NOW + 100 * DAY
     lib.finish()
     assert advice_of(lib, "a.md") == .Review
+}
+
+test "a change is tested blind, and a lost answer holds it back" {
+    let changes: Vec<Change> = [Change { id: "-p/memory/a.md", old: "uses npm\nruns vitest", new: "uses pnpm\nruns vitest" }, Change { id: "-p/memory/b.md", old: "npm", new: "" }]
+    let (one, two) = (set_paper("/p", changes, ["add zod"], true), set_paper("/p", changes, ["add zod"], false))
+    assert one != two && one.contains("(no such note)") && one.contains("add zod") && !one.contains("/memory/")
+    let tests = read_tests("{\"tests\":[{\"question\":\"add zod\",\"right\":\"pnpm\",\"file\":\"/p/package.json\",\"quote\":\"pnpm@9\"},{\"question\":\"run the tests\",\"right\":\"vitest\",\"file\":\"note\",\"quote\":\"runs vitest\"}]}") ?? []
+    assert tests.len() == 2 && both_say(changes, "runs vitest") && !both_say(changes, "uses pnpm")
+    assert read_answers("{\"answers\":[\"x\"]}", 2) is .None && read_tests("nonsense") is .None
+    let old = read_answers("{\"answers\":[\"OLD1\",\"OLD2\"]}", 2) ?? []
+    for i in 0..2 { tests[i].before = old[i].clone(); tests[i].after = "NEW" }
+    for flip in [true, false] {
+        // The grader calls whichever side came first A; marrow puts the grades back where they belong.
+        let paper = grade_paper(tests, flip)
+        let first = (std.text.find(paper, "A: NEW") ?? 9999) < (std.text.find(paper, "B: OLD1") ?? 0)
+        assert first == flip
+        let (g1, g2) = if flip { ("{\"a\":\"right\",\"b\":\"wrong\"}", "{\"a\":\"right\",\"b\":\"unsure\"}") } else { ("{\"a\":\"wrong\",\"b\":\"right\"}", "{\"a\":\"unsure\",\"b\":\"right\"}") }
+        assert read_grades("{\"grades\":[$g1,$g2]}", mut tests, flip)
+        assert tests[0].was is .Wrong && tests[0].is_now is .Right && tests[1].was is .Right && tests[1].is_now is .Unsure
+    }
+    assert !read_grades("{\"grades\":[]}", mut tests, true)
+    let t = Trial { tests, changes }
+    assert t.worse() && t.verdict().starts_with("The new notes lose")
+    t.tests[1].is_now = .Right
+    assert !t.worse() && t.verdict() == "It works: 1 of 2 right before, 2 of 2 after."
+    assert Trial {}.verdict().starts_with("Not tested") && !Trial { broken: true }.worse()
+    assert t.changes[0].lines() == (["uses npm"], ["uses pnpm"])
 }
