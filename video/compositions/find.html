@@ -16,19 +16,24 @@
         #root .code { position: absolute; font-family: Kinky; white-space: pre; }
         #find-field { position: absolute; left: 62px; top: 64px; width: 1686px; height: 273px; }
         #find-field video { width: 1686px; height: 273px; }
-        #find-view { position: absolute; left: 0; top: 390px; width: 1920px; height: 690px; overflow: hidden; }
+        #find-view { position: absolute; left: 0; top: 390px; width: 1920px; height: 440px; overflow: hidden; }
         #find-cam { position: absolute; left: 80px; top: 0; width: 1760px; height: 655px; transform-origin: 0px 325px; }
         #find-cam video { width: 1760px; height: 655px; }
+        #find-l1, #find-l2 { top: 872px; font-size: 190px; }
       </style>
-      <div id="root" data-composition-id="find" data-start="0" data-duration="4.2667" data-width="1920" data-height="1080">
-        <div id="find-field"><video id="find-typed" src="assets/app/field.mp4" muted playsinline data-start="0" data-duration="4.2667" data-track-index="1"></video></div>
-        <div id="find-view"><div id="find-cam"><video id="find-list" src="assets/app/found.mp4" muted playsinline data-start="0" data-duration="4.2667" data-track-index="2"></video></div></div>
+      <div id="root" data-composition-id="find" data-start="0" data-duration="3.1666" data-width="1920" data-height="1080">
+        <div id="find-field"><video id="find-typed" src="assets/app/field.mp4" muted playsinline data-start="0" data-duration="3.1666" data-track-index="1"></video></div>
+        <div id="find-view"><div id="find-cam"><video id="find-list" src="assets/app/found.mp4" muted playsinline data-start="0" data-duration="3.1666" data-track-index="2"></video></div></div>
+        <div id="find-l1" class="line clip" data-start="0" data-duration="1.2666"><span id="find-w1">SPELL IT BADLY.</span></div>
+        <div id="find-l2" class="line red clip" data-start="1.2666" data-duration="1.9"><span id="find-w2">STILL FOUND.</span></div>
       </div>
       <script>
         (() => {
           const tl = gsap.timeline({ paused: true })
           const el = id => document.getElementById(id)
-          tl.fromTo("#find-cam", { scale: 1, x: 0, y: 0 }, { scale: 2.4, x: -70, y: -40, duration: 0.7, ease: "power2.inOut" }, 1.75)
+          tl.fromTo("#find-w1", { scale: 1.2 }, { scale: 1, duration: 0.2, ease: "power4.out" }, 0)
+          Ink.stand(tl, "#find-w2", 1.2666)
+          tl.fromTo("#find-cam", { scale: 1, x: 0, y: 0 }, { scale: 2.4, x: -70, y: -40, duration: 0.3, ease: "power3.in" }, 0.9666)
           window.__timelines["find"] = tl
         })()
       </script>

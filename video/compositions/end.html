@@ -14,39 +14,35 @@
         #root .line span { display: inline-block; transform-origin: 50% 100%; -webkit-text-stroke: 0.018em currentColor; }
         #root .red { color: #dc1f3a; }
         #root .code { position: absolute; font-family: Kinky; white-space: pre; }
-        #end-l1 { top: 200px; font-size: 373px; }
-        #end-l2 { top: 620px; font-size: 336px; }
-        #end-name { position: absolute; left: 97px; top: 130px; font: 424px/1 Mark; color: #dc1f3a; white-space: pre; }
+        #end-name { position: absolute; left: 97px; top: 150px; font: 424px/1 Mark; color: #dc1f3a; white-space: pre; }
         #end-name span { display: inline-block; }
-        #end-cmd { left: 100px; top: 690px; font-size: 64px; line-height: 104px; }
-        #end-by { left: 100px; top: 930px; font-size: 48px; line-height: 1; color: #a8a8a8; }
+        #end-cmd { left: 100px; top: 700px; font-size: 64px; line-height: 104px; }
+        #end-by { left: 100px; top: 936px; font-size: 48px; line-height: 1; color: #a8a8a8; }
       </style>
-      <div id="root" data-composition-id="end" data-start="0" data-duration="7.4667" data-width="1920" data-height="1080">
+      <div id="root" data-composition-id="end" data-start="0" data-duration="4.3666" data-width="1920" data-height="1080">
         <canvas id="end-stain" width="1920" height="1080"></canvas>
-        <div id="end-safe" class="group clip" data-start="0" data-duration="3.55">
-          <div id="end-l1" class="line"><span id="end-w1">READ-ONLY</span></div>
-          <div id="end-l2" class="line red"><span id="end-w2">NO</span> <span id="end-w3">NETWORK</span></div>
-        </div>
-        <div id="end-card" class="group clip" data-start="3.55" data-duration="3.9167">
-          <div id="end-name"><span id="end-drop">.</span><span id="end-word">MARROW</span></div>
-          <div id="end-cmd" class="code"><div>git clone https://github.com/baenv/marrow</div><div>cd marrow &amp;&amp; sh install.sh</div></div>
-          <div id="end-by" class="code">written in Blood</div>
-        </div>
+        <div id="end-name"><span id="end-drop">.</span><span id="end-word">MARROW</span></div>
+        <div id="end-cmd" class="code"><div>git clone https://github.com/baenv/marrow</div><div>cd marrow &amp;&amp; sh install.sh</div></div>
+        <div id="end-by" class="code">written in Blood</div>
       </div>
       <script>
         (() => {
           const tl = gsap.timeline({ paused: true })
           const el = id => document.getElementById(id)
-          Ink.stain(el("end-stain").getContext("2d"), 0, 0, 900, 620)
-          Ink.stand(tl, "#end-w1", 0, 0.15)
-          Ink.stand(tl, "#end-w2", 2.1)
-          Ink.stand(tl, "#end-w3", 2.22)
-          tl.fromTo("#end-word", { clipPath: "inset(0% 0% 100% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.35, ease: "power2.out" }, 3.55)
-          // the drop falls in last, on the beat
-          tl.fromTo("#end-drop", { y: -760, scaleY: 1.35 }, { y: 0, scaleY: 1.35, duration: 0.42, ease: "power2.in" }, 3.8467)
-          tl.fromTo("#end-drop", { scaleY: 0.8 }, { scaleY: 1, duration: 0.3, ease: "power3.out", immediateRender: false }, 4.2667)
-          tl.fromTo("#end-cmd", { clipPath: "inset(0% 100% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.5, ease: "power2.out" }, 4.3)
-          tl.fromTo("#end-by", { opacity: 0 }, { opacity: 1, duration: 0.1, ease: "none" }, 4.75)
+          // The drop falls through the last silence and lands on the last hit.
+          const HIT = 0.3333
+          tl.fromTo("#end-drop", { y: -760, scaleY: 1.35 }, { y: 0, scaleY: 1.35, duration: HIT, ease: "power2.in" }, 0)
+          tl.fromTo("#end-drop", { scaleY: 0.7 }, { scaleY: 1, duration: 0.4, ease: "power3.out", immediateRender: false }, HIT)
+          tl.fromTo("#end-word", { clipPath: "inset(0% 100% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.12, ease: "none" }, HIT)
+          tl.fromTo("#end-cmd", { clipPath: "inset(0% 100% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.5, ease: "power2.out" }, HIT + 0.9516)
+          tl.fromTo("#end-by", { opacity: 0 }, { opacity: 1, duration: 0.1, ease: "none" }, HIT + 1.586)
+          // The blow throws dots out from the drop, and leaves the stain.
+          Ink.paint(tl, el("end-stain"), 4.3666, (ctx, t) => {
+            if (t < HIT) return
+            Ink.stain(ctx, 0, 0, 900, 620)
+            const out = (t - HIT) / 0.7
+            if (out < 1) Ink.dots(ctx, [0, 0, 1920, 1080], 24, (x, y) => [0.9 * (1 - out) * Math.exp(-(((Math.hypot(x - 230, y - 360) - 2300 * (1 - (1 - out) ** 2)) / 190) ** 2)), Ink.RED])
+          })
           window.__timelines["end"] = tl
         })()
       </script>

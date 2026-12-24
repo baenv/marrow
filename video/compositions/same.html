@@ -31,8 +31,8 @@
           clip-path: polygon(0% 9%, 3% 3%, 9% 7%, 18% 1%, 27% 5%, 38% 2%, 49% 6%, 60% 1%, 71% 5%, 82% 2%, 91% 6%, 97% 2%, 100% 14%, 98.6% 31%, 100% 48%, 98.4% 66%, 99.6% 86%, 97% 97%, 88% 94%, 77% 99%, 66% 95%, 54% 98%, 43% 94%, 31% 99%, 20% 95%, 11% 98%, 4% 94%, 0.6% 98%, 1.6% 79%, 0% 60%, 1.5% 41%, 0.4% 24%); }
         #same-panel { position: absolute; left: 0; top: 0; width: 2752px; height: 1548px; transform-origin: 0 0; }
       </style>
-      <div id="root" data-composition-id="same" data-start="0" data-duration="7.4667" data-width="1920" data-height="1080">
-        <div id="same-texts" class="group clip" data-start="0" data-duration="4.0667">
+      <div id="root" data-composition-id="same" data-start="0" data-duration="6.2666" data-width="1920" data-height="1080">
+        <div id="same-texts" class="group clip" data-start="0" data-duration="4.0666">
           <div id="same-one" class="plate" data-layout-allow-overlap>
             <div class="name">friday_deploys.md</div>
             <div class="row"><b id="same-one-m0"></b><i>Don't deploy the shop after three in the</i></div>
@@ -48,22 +48,22 @@
             <div class="row"><b id="same-two-m3"></b><i>weekend.</i><i id="same-rest"> Monday is fine.</i></div>
           </div>
         </div>
-        <div id="same-panel"><video id="same-film" src="assets/app/panel.mp4" muted playsinline style="width: 2752px; height: 1548px" data-start="4.0667" data-duration="3.4" data-track-index="1"></video></div>
-        <div id="same-hit" class="group clip" data-start="3.2" data-duration="1.3333"><div id="same-stamp">FIX IT</div></div>
+        <div id="same-panel"><video id="same-film" src="assets/app/panel.mp4" muted playsinline style="width: 2752px; height: 1548px" data-start="4.0666" data-duration="2.2" data-track-index="1"></video></div>
+        <div id="same-hit" class="group clip" data-start="3.1333" data-duration="1.4"><div id="same-stamp">FIX IT</div></div>
       </div>
       <script>
         (() => {
           const tl = gsap.timeline({ paused: true })
           const el = id => document.getElementById(id)
           // Two notes, one sentence. The second slides in, then lies exactly on the first.
-          tl.fromTo("#same-two", { x: 1900, y: 30 }, { x: 150, y: 30, duration: 0.5, ease: "power4.out" }, 0.7)
-          tl.fromTo("#same-two", { x: 150, y: 30 }, { x: 0, y: 0, duration: 0.4, ease: "power3.inOut", immediateRender: false }, 1.65)
-          for (let k = 0; k < 4; k++) tl.fromTo("#same-one-m" + k, { scaleX: 0 }, { scaleX: 1, duration: 0.2, ease: "power2.out" }, 2.0667 + k * 0.05)
-          tl.fromTo("#same-one .row i, #same-two .row i:first-of-type", { color: (i, e) => e.closest("#same-one") ? "#ffffff" : "#ff4057" }, { color: "#0a0a0a", duration: 0.1, ease: "none", stagger: 0, immediateRender: false }, 2.12)
+          tl.fromTo("#same-two", { x: 1900, y: 30 }, { x: 150, y: 30, duration: 0.5, ease: "power4.out" }, 0.6344)
+          tl.fromTo("#same-two", { x: 150, y: 30 }, { x: 0, y: 0, duration: 0.4, ease: "power3.inOut", immediateRender: false }, 1.5)
+          for (let k = 0; k < 4; k++) tl.fromTo("#same-one-m" + k, { scaleX: 0 }, { scaleX: 1, duration: 0.2, ease: "power2.out" }, 1.9033 + k * 0.0793)
+          tl.fromTo("#same-one .row i, #same-two .row i:first-of-type", { color: (i, e) => e.closest("#same-one") ? "#ffffff" : "#ff4057" }, { color: "#0a0a0a", duration: 0.1, ease: "none", stagger: 0, immediateRender: false }, 1.95)
           // The stamp swells over the frame, then shrinks onto the app's own stamp: 252 px wide, centered on 854, 445.
-          tl.fromTo("#same-stamp", { scale: 1.9, rotation: -5 }, { scale: 1, rotation: -5, duration: 0.1, ease: "power3.in" }, 3.1667)
-          tl.to("#same-stamp", { scale: 4.4, rotation: 0, duration: 0.2, ease: "power3.in" }, 3.8667)
-          tl.to("#same-stamp", { scale: 0.1677, x: 854 - 960, y: 445 - 540.5, duration: 0.46, ease: "power3.inOut" }, 4.0667)
+          tl.fromTo("#same-stamp", { scale: 1.9, rotation: -5 }, { scale: 1, rotation: -5, duration: 0.1, ease: "power3.in" }, 3.0666)
+          tl.to("#same-stamp", { scale: 4.4, rotation: 0, duration: 0.2, ease: "power3.in" }, 3.8666)
+          tl.to("#same-stamp", { scale: 0.1677, x: 854 - 960, y: 445 - 540.5, duration: 0.46, ease: "power3.inOut" }, 4.0666)
           tl.set("#same-panel", { x: -194 * 4.3, y: -10 * 4.3 }, 0)
           window.__timelines["same"] = tl
         })()

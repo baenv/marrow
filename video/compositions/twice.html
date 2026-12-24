@@ -14,39 +14,40 @@
         #root .line span { display: inline-block; transform-origin: 50% 100%; -webkit-text-stroke: 0.018em currentColor; }
         #root .red { color: #dc1f3a; }
         #root .code { position: absolute; font-family: Kinky; white-space: pre; }
+        #twice-red { background: #dc1f3a; }
+        #twice-big { position: absolute; left: 230px; top: 136px; font: 1170px/0.69 Heavy; color: #0a0a0a; white-space: pre; transform-origin: 50% 50%; }
         #twice-note { left: 80px; top: 92px; font-size: 84px; line-height: 1; }
         #twice-count { position: absolute; left: 60px; top: 236px; font: 560px/0.69 Heavy; color: #dc1f3a; white-space: pre; }
-        #twice-count div { position: absolute; left: 0; top: 0; }
         #twice-l1 { left: 800px; top: 262px; font-size: 196px; }
         #twice-l2 { left: 800px; top: 486px; font-size: 196px; }
         #twice-row { position: absolute; left: 80px; top: 716px; width: 1760px; height: 228px; }
         #twice-from { left: 80px; top: 966px; font-size: 44px; color: #a8a8a8; }
         #twice-now { right: 80px; top: 966px; font-size: 44px; color: #ff4057; }
       </style>
-      <div id="root" data-composition-id="twice" data-start="0" data-duration="4.2667" data-width="1920" data-height="1080">
-        <div id="twice-note" class="code">friday deploys</div>
-        <div id="twice-count">
-          <div id="twice-n0" class="clip" data-start="0" data-duration="1.0667">0×</div>
-          <div id="twice-n1" class="clip" data-start="1.0667" data-duration="0.5333">1×</div>
-          <div id="twice-n2" class="clip" data-start="1.6" data-duration="2.6667">2×</div>
+      <div id="root" data-composition-id="twice" data-start="0" data-duration="3.2000" data-width="1920" data-height="1080">
+        <div id="twice-red" class="group clip" data-start="0" data-duration="0.9666"><div id="twice-big">2×</div></div>
+        <div id="twice-why" class="group clip" data-start="0.9666" data-duration="2.2333">
+          <div id="twice-note" class="code">friday deploys</div>
+          <div id="twice-count">2×</div>
+          <div id="twice-l1" class="line"><span id="twice-w1">READS</span></div>
+          <div id="twice-l2" class="line"><span id="twice-w2">IN A MONTH</span></div>
+          <img id="twice-row" src="assets/app/row.png" alt="" />
+          <div id="twice-from" class="code">23 Nov</div>
+          <div id="twice-now" class="code">now</div>
         </div>
-        <div id="twice-l1" class="line"><span id="twice-w1">READS</span></div>
-        <div id="twice-l2" class="line"><span id="twice-w2">IN A MONTH</span></div>
-        <img id="twice-row" src="assets/app/row.png" alt="" data-start="0" data-duration="4.2667" />
-        <div id="twice-from" class="code">23 Nov</div>
-        <div id="twice-now" class="code">now</div>
       </div>
       <script>
         (() => {
           const tl = gsap.timeline({ paused: true })
           const el = id => document.getElementById(id)
-          // The note's real row, uncovered one step of four days at a time. Steps 3 and 6 are the reads.
+          const BEAT = 0.3172
+          tl.fromTo("#twice-big", { scale: 1.45 }, { scale: 1, duration: 0.2, ease: "power4.out" }, 0)
+          tl.fromTo("#twice-big", { scale: 1 }, { scale: 1.07, duration: 0.7666, ease: "none", immediateRender: false }, 0.2)
+          // The note's real row, uncovered one step of four days to half a beat. Steps 3 and 6 are the reads.
           tl.set("#twice-row", { clipPath: "inset(0% 100% 0% 0%)" }, 0)
-          for (let k = 0; k < 8; k++) tl.set("#twice-row", { clipPath: `inset(0% ${k == 7 ? 0 : 100 - (k + 1) * 12.55}% 0% 0%)` }, 0.7111 + k * 0.17778)
-          tl.fromTo("#twice-n1", { scale: 1.12 }, { scale: 1, duration: 0.2, ease: "power4.out" }, 1.0667)
-          tl.fromTo("#twice-n2", { scale: 1.2 }, { scale: 1, duration: 0.24, ease: "power4.out" }, 1.6)
-          Ink.stand(tl, "#twice-w1", 0.3)
-          Ink.stand(tl, "#twice-w2", 2.2)
+          for (let k = 0; k < 8; k++) tl.set("#twice-row", { clipPath: `inset(0% ${k == 7 ? 0 : 100 - (k + 1) * 12.55}% 0% 0%)` }, 0.9666 + (k + 0.5) * BEAT / 2)
+          Ink.stand(tl, "#twice-w1", BEAT * 4)
+          Ink.stand(tl, "#twice-w2", BEAT * 5)
           window.__timelines["twice"] = tl
         })()
       </script>

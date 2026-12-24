@@ -1,5 +1,6 @@
 // Films the web preview, which draws the same screens as the Mac app from made-up notes.
-// A clock of our own steps the page, so every video frame is exactly two app frames.
+// A clock of our own steps the page: two app frames to a video frame, or `speed` of them, so that
+// the heart on the Flow page beats with the score, every half bar.
 // usage: node record.mjs <built preview folder> <chrome> <take>   (needs puppeteer-core and ffmpeg)
 import puppeteer from 'puppeteer-core'
 import { readFileSync } from 'node:fs'
@@ -44,25 +45,27 @@ const press = name => page.evaluate(n => [...document.querySelectorAll('#access 
 const hold = async n => { await page.evaluate(n => { clearInterval(auto); step(n) }, n); await wait(60) }
 
 /// Writes one film per box, all from the same moments.
-async function film(boxes, seconds, act = {}) {
+async function film(boxes, seconds, act = {}, speed = 2) {
+  let owed = 0
   const pipes = Object.entries(boxes).map(([name, [x, y, width, height]]) => ({ clip: { x, y: y + BAR, width, height }, ff: spawn('ffmpeg',
     ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', '30', '-i', '-', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p',
       '-c:v', 'libx264', '-crf', '14', '-g', '15', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', path.join(out, name + '.mp4')], { stdio: ['pipe', 'inherit', 'inherit'] }) }))
   for (let i = 0; i < Math.round(seconds * 30); i++) {
     if (act[i]) { await act[i](); await wait(20) }
     for (const p of pipes) { const png = await page.screenshot({ clip: p.clip, optimizeForSpeed: true }); if (!p.ff.stdin.write(png)) await new Promise(r => p.ff.stdin.once('drain', r)) }
-    await page.evaluate(() => step(2))
+    owed += speed
+    await page.evaluate(n => step(n), Math.floor(owed)); owed -= Math.floor(owed)
   }
   await Promise.all(pipes.map(p => new Promise(r => { p.ff.on('close', r); p.ff.stdin.end() })))
 }
 
-if (take == 'flow') { await press('Flow'); await wait(2500); await hold(400); await film({ flow: [0, 0, 1280, 720] }, 7.6) }
+if (take == 'flow') { await press('Flow'); await wait(2500); await hold(400); await film({ flow: [0, 0, 1280, 720] }, 7.2, {}, 2.076) }
 if (take == 'panel') { await press('friday deploys'); await wait(1500); await hold(60); await film({ panel: [640, 0, 640, 360] }, 4) }
 if (take == 'strip') { await press('use pnpm'); await wait(1500); await hold(60); await page.screenshot({ path: path.join(out, 'row.png'), clip: { x: 272, y: 100 + BAR, width: 600, height: 400 } }) }
 if (take == 'find') {
   await page.evaluate(() => document.querySelector('#access input').focus()); await wait(600); await hold(60)
   const act = {}
-  ;[20, 24, 28, 30, 35, 37].forEach((at, k) => { act[at] = () => page.keyboard.press('dshbrd'[k]) })
-  await film({ field: [985, 15, 272, 44], found: [272, 140, 430, 160] }, 4.4, act)
+  ;[5, 10, 14, 19, 24, 29].forEach((at, k) => { act[at] = () => page.keyboard.press('dshbrd'[k]) })
+  await film({ field: [985, 15, 272, 44], found: [272, 140, 430, 160] }, 3.4, act)
 }
 await browser.close(); server.close()

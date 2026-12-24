@@ -1,13 +1,14 @@
 # Storylines
 
-Three films were sketched. The first was built.
+Three films were sketched. The first was built, twice: once with a voice, now with music.
 
 ## 1. One note (built)
 
 Device: one object, followed. Form: every shot hands its object to the next.
 You tell Claude one rule. The sentence is pressed into a line, the line is a vessel, the vessel leads into the real app, and the app gives that one note its verdict.
-First two seconds: YOU TOLD CLAUDE fills the frame, then NO DEPLOYS ON A FRIDAY stands up word by word.
-Look: `#0a0a0a`, white and one red, OpenMono, halftone squares. Sound: a dry voice over a heartbeat that stops when the note is forgotten.
+First two seconds: YOU TOLD CLAUDE fills the frame, then NO DEPLOYS ON A FRIDAY lands on the first hit.
+Look: `#0a0a0a`, white and one red, OpenMono, halftone squares.
+Sound: orchestra and drums, no voice. The question AND FRIDAY? sits in the one silence, and the answer lands on the drop.
 
 ## 2. The month
 
