@@ -25,3 +25,16 @@ AGENTS.md
 MEMORY.md
 PROGRESS.md
 tasks/
+
+# Video: tools and drafts
+node_modules
+.hyperframes/
+video/renders/
+# sound.py makes these
+video/assets/sound/heart.wav
+video/assets/sound/effects.wav
+video/assets/sound/air.wav
+# Pixabay's license doesn't let a repo pass these on. HyperFrames brings them.
+video/assets/sound/raw/impact-*
+video/assets/sound/raw/whoosh-*
+video/assets/sound/raw/key-press.mp3

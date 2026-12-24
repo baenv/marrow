@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <template>
+      <style>
+        @font-face { font-family: Cond; src: url("assets/fonts/OpenMono-Cond.ttf"); }
+        @font-face { font-family: Kinky; src: url("assets/fonts/OpenMono-Kinky.ttf"); }
+        @font-face { font-family: Heavy; src: url("assets/fonts/OpenMono-Bold.ttf"); }
+        @font-face { font-family: Mark; src: url("assets/fonts/Marrow-Wordmark.ttf"); }
+        #root { position: absolute; inset: 0; overflow: hidden; background: #0a0a0a; color: #fff; }
+        #root canvas { position: absolute; left: 0; top: 0; }
+        #root .group { position: absolute; inset: 0; }
+        #root .line { position: absolute; left: 78px; font-family: Cond; line-height: 0.69; white-space: pre; }
+        #root .line span { display: inline-block; transform-origin: 50% 100%; -webkit-text-stroke: 0.018em currentColor; }
+        #root .red { color: #dc1f3a; }
+        #root .code { position: absolute; font-family: Kinky; white-space: pre; }
+        #find-field { position: absolute; left: 62px; top: 64px; width: 1686px; height: 273px; }
+        #find-field video { width: 1686px; height: 273px; }
+        #find-view { position: absolute; left: 0; top: 390px; width: 1920px; height: 690px; overflow: hidden; }
+        #find-cam { position: absolute; left: 80px; top: 0; width: 1760px; height: 655px; transform-origin: 0px 325px; }
+        #find-cam video { width: 1760px; height: 655px; }
+      </style>
+      <div id="root" data-composition-id="find" data-start="0" data-duration="4.2667" data-width="1920" data-height="1080">
+        <div id="find-field"><video id="find-typed" src="assets/app/field.mp4" muted playsinline data-start="0" data-duration="4.2667" data-track-index="1"></video></div>
+        <div id="find-view"><div id="find-cam"><video id="find-list" src="assets/app/found.mp4" muted playsinline data-start="0" data-duration="4.2667" data-track-index="2"></video></div></div>
+      </div>
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true })
+          const el = id => document.getElementById(id)
+          tl.fromTo("#find-cam", { scale: 1, x: 0, y: 0 }, { scale: 2.4, x: -70, y: -40, duration: 0.7, ease: "power2.inOut" }, 1.75)
+          window.__timelines["find"] = tl
+        })()
+      </script>
+    </template>
+  </body>
+</html>

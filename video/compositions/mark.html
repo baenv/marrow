@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <template>
+      <style>
+        @font-face { font-family: Cond; src: url("assets/fonts/OpenMono-Cond.ttf"); }
+        @font-face { font-family: Kinky; src: url("assets/fonts/OpenMono-Kinky.ttf"); }
+        @font-face { font-family: Heavy; src: url("assets/fonts/OpenMono-Bold.ttf"); }
+        @font-face { font-family: Mark; src: url("assets/fonts/Marrow-Wordmark.ttf"); }
+        #root { position: absolute; inset: 0; overflow: hidden; background: #0a0a0a; color: #fff; }
+        #root canvas { position: absolute; left: 0; top: 0; }
+        #root .group { position: absolute; inset: 0; }
+        #root .line { position: absolute; left: 78px; font-family: Cond; line-height: 0.69; white-space: pre; }
+        #root .line span { display: inline-block; transform-origin: 50% 100%; -webkit-text-stroke: 0.018em currentColor; }
+        #root .red { color: #dc1f3a; }
+        #root .code { position: absolute; font-family: Kinky; white-space: pre; }
+        #root { background: #dc1f3a; }
+        #mark-name { position: absolute; left: 97px; top: 330px; font: 424px/1 Mark; color: #0a0a0a; white-space: pre; transform-origin: 50% 50%; }
+        #mark-name span { display: inline-block; }
+        #mark-drop { transform-origin: 44% 62%; }
+      </style>
+      <div id="root" data-composition-id="mark" data-start="0" data-duration="2.1333" data-width="1920" data-height="1080">
+        <div id="mark-name"><span id="mark-drop">.</span><span id="mark-word">MARROW</span></div>
+      </div>
+      <script>
+        (() => {
+          const tl = gsap.timeline({ paused: true })
+          const el = id => document.getElementById(id)
+          tl.fromTo("#mark-name", { scale: 1.5 }, { scale: 1, duration: 0.2, ease: "power4.out" }, 0)
+          // the drop swallows the frame, and the next shot starts in its black
+          tl.fromTo("#mark-drop", { scale: 1 }, { scale: 26, duration: 0.42, ease: "power3.in" }, 1.7)
+          window.__timelines["mark"] = tl
+        })()
+      </script>
+    </template>
+  </body>
+</html>
