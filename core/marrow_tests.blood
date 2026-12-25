@@ -156,6 +156,18 @@ test "advice" {
     assert lib.notes[0].kind == .Index
 }
 
+test "an old use doesn't keep a note" {
+    let lib = library("- [A](a.md)\n- [B](b.md)\n- [C](c.md)\n- [D](d.md)\n- [E](e.md)\n")
+    for f in [("a.md", 85i64), ("b.md", 85i64), ("c.md", 5i64), ("d.md", 85i64), ("e.md", 200i64)] { lib.notes.push(note(0, "-p", f.0, "x", NOW - f.1 * DAY)) }
+    for u in [(1u64, 32i64), (2u64, 31i64), (3u64, 40i64), (4u64, 40i64), (5u64, 40i64)] { lib.notes[u.0].add(Event { at: NOW - u.1 * DAY, act: .Read, session: "s" }) }
+    lib.notes[4].checked = NOW - DAY
+    lib.finish()
+    assert advice_of(lib, "a.md") == .Review && advice_of(lib, "b.md") == .Keep
+    // Just changed, and just checked.
+    assert advice_of(lib, "c.md") == .Keep && advice_of(lib, "d.md") == .Keep
+    for n in lib.notes { if n.file == "a.md" || n.file == "e.md" { assert n.gist == "not used lately" } }
+}
+
 test "an index that is too long, and notes past its end" {
     let index = "${std.text.repeat("- line\n", 200)}- [Late](late.md)\n"
     let lib = library(index)

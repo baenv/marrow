@@ -3,6 +3,8 @@ namespace marrow
 
 const FRESH_DAYS: i64 = 14
 const OLD_DAYS: i64 = 90
+/// As far back as the usage grid shows. A note last used before that isn't in use any more.
+const IDLE_DAYS: i64 = STEPS.to_i64() * STEP_DAYS
 
 priv fn say(mut n: Note, advice: Advice, move gist: str, move why: str) {
     n.advice = advice
@@ -96,14 +98,19 @@ pub fn judge(mut lib: Library) {
             }
             let age = (now - lib.notes[i].changed) / DAY
             let uses = lib.notes[i].uses()
+            let last = lib.notes[i].last_use() ?? now
+            // A note that just changed gets the same couple of weeks as a new one.
+            let idle = last <= now - IDLE_DAYS * DAY && age >= FRESH_DAYS
             if uses == 0 && age < FRESH_DAYS {
                 say(mut lib.notes[i], .Keep, "", "New, and not read yet. Give it a couple of weeks.")
             } else if uses == 0 && covered < FRESH_DAYS {
                 say(mut lib.notes[i], .Keep, "", "Not read yet, but the logs only cover ${count(covered.to_u64(), "day", "")}.")
-            } else if (uses == 0 || age > OLD_DAYS) && checked {
+            } else if (uses == 0 || idle || age > OLD_DAYS) && checked {
                 say(mut lib.notes[i], .Keep, "", "Checked ${ago(lib.notes[i].checked, now)}, and still right.")
             } else if uses == 0 {
                 say(mut lib.notes[i], .Review, "never opened", "Claude hasn't opened it in ${count(covered.to_u64(), "day", "")} of logs. Delete it if it no longer matters.")
+            } else if idle {
+                say(mut lib.notes[i], .Review, "not used lately", "Claude last used it ${ago(last, now)}, as far as marrow knows. Check that it still matters.")
             } else if age > OLD_DAYS {
                 say(mut lib.notes[i], .Review, "old, still read", "Claude still reads it, but it is more than $OLD_DAYS days old. Check that it's still true.")
             } else {
