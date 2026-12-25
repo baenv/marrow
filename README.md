@@ -88,7 +88,7 @@ what you ask about one project, or with a note open, can change the notes of tha
 
 [`core/`](core/) reads and judges. [`view/`](view/) draws. [`app/`](app/) is the Mac app. [`web/`](web/) and [`page/`](page/) are the intro page, with made-up notes: `sh page/build.sh`. `blood test` runs the tests.
 
-**to change the code.** `brew install gitleaks`, then `git config core.hooksPath .githooks`. a commit is checked for secrets, real home folders and files over 5 MB, and has to compile. the tests run before the code leaves your Mac, and again in CI.
+**to change the code.** `brew install gitleaks`, then `git config core.hooksPath .githooks`. a commit is checked for secrets, real home folders and files over 5 MB, and has to compile. the tests run before the code leaves your Mac. CI looks for secrets once more.
 
 **hemoji.** the look, as a set of its own: [193 icons in blood](https://hemoji.nineheavens.online), as svg, png and gif. `page/hemoji/` draws them.
 
