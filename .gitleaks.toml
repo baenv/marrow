@@ -1,0 +1,14 @@
+# What the hooks and CI look for: gitleaks' own rules, and the names of real people's folders.
+[extend]
+useDefault = true
+
+# marrow reads private notes and logs, so a real path can slip into a test or a sample.
+[[rules]]
+id = "home-folder"
+description = "A real home folder. Made-up ones are /Users/sam and /Users/b."
+regex = '''(?:/Users/|/home/|-Users-)([A-Za-z0-9_]+)'''
+secretGroup = 1
+
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^(?:sam|b|runner)$''']

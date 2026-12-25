@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stops a commit that holds a secret, a real home folder or a huge file, or that doesn't compile.
+# Git runs it at the top of the repo. Turn it on once in each clone: git config core.hooksPath .githooks
+set -eu
+PATH="$HOME/.blood/bin:$PATH"
+command -v gitleaks >/dev/null || { echo "pre-commit: install gitleaks first: brew install gitleaks" >&2; exit 1; }
+gitleaks git --staged --redact --no-banner --log-level warn --verbose .
+
+git diff --cached --name-only --diff-filter=AM | while IFS= read -r f; do
+  size=$(git cat-file -s ":$f")
+  [ "$size" -le 5000000 ] || { echo "pre-commit: $f is $((size / 1000000)) MB. The limit is 5." >&2; exit 1; }
+done
+
+if git diff --cached --name-only | grep -qE '\.(blood|lock|c)$'; then blood check; fi

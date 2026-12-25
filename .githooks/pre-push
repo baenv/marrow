@@ -1,0 +1,13 @@
+#!/bin/sh
+# Scans the commits that are about to leave, as one may have been made without the hook, and runs the tests.
+# Git runs it at the top of the repo, with the name of the remote, and a line on stdin for each branch.
+set -eu
+PATH="$HOME/.blood/bin:$PATH"
+command -v gitleaks >/dev/null || { echo "pre-push: install gitleaks first: brew install gitleaks" >&2; exit 1; }
+code=
+while read -r _ new _ _; do
+  case $new in *[!0]*) ;; *) continue ;; esac # All zeros: a branch that is deleted.
+  gitleaks git --redact --no-banner --log-level warn --verbose --log-opts="$new --not --remotes=$1" .
+  code=1
+done
+[ -z "$code" ] || blood test
