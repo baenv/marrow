@@ -9,7 +9,7 @@ namespace marrow.view
 
 /// `Look` goes to the list with a filter on; `Replay` starts or stops it; `Frame` moves the ink on.
 /// `Skip` ends the welcome. `Listen` takes the news of an app that follows the logs. While the page moves, each `Frame` does. `Find` and `Kind` narrow every page, `Seek` goes to the search box; `Whole` and `Log` unfold the panel.
-@derive(Eq) pub enum Msg { Project(u64), Show(Tab), Look(Tab), Go(Page), Open(u64), Close, Replay, Frame, Find(str), Kind(Option<marrow.Kind>), Seek, Whole, Log, Clear, Via(marrow.Act), Listen, Draft(str), Send, Resolve(u64), Stop(u64), Undo(u64), Talk, Ask, Proof(u64), Write(u64), Pick(u64, u64, u64), Reply(u64), Only(marrow.Advice), Skip }
+@derive(Eq) pub enum Msg { Project(u64), Show(Tab), Look(Tab), Go(Page), Open(u64), Close, Replay, Frame, Find(str), Kind(Option<marrow.Kind>), Seek, Whole, Log, Clear, Via(marrow.Act), Listen, Draft(str), Send, Resolve(u64), Keep(u64), Delete(u64), Stop(u64), Undo(u64), Talk, Ask, Proof(u64), Write(u64), Pick(u64, u64, u64), Reply(u64), Only(marrow.Advice), Skip }
 
 pub struct State {
     pub lib: marrow.Library
@@ -718,6 +718,8 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Draft(t) => { s.draft = move t }
         .Send => s.send()
         .Resolve(i) => s.resolve(i)
+        .Keep(i) => s.keep(i)
+        .Delete(i) => s.delete(i)
         .Stop(id) => s.stop(id)
         .Undo(id) => { s.out.undos.push(id); if s.jobs.find_index({ j => j.id == id }) is .Some(j) { s.jobs[j].changed = [] } }
         .Write(id) => { if s.jobs.find_index({ j => j.id == id }) is .Some(j) { if s.jobs[j].stage is .Held && !s.jobs[j].sent { s.jobs[j].sent = true; s.out.writes.push(id) } } }

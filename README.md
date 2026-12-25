@@ -45,7 +45,9 @@ Cmd+K, then say it your way:
 - "check the npm notes and fix them" does the work. a blood vessel fills as Claude goes, and each step is named.
 - "ask me what to fix" gives you choices to click.
 
-**resolve.** on a note marked check or fix. one click, and Claude settles it while you do something else.<br>
+**resolve.** on a note marked check or fix. one click, and Claude settles it while you do something else. when it can't tell, it changes nothing and leaves the choice to you.<br>
+**keep.** on a note marked check. you say it's still right, and marrow leaves it alone for 90 days.<br>
+**delete.** on any note but the index. it goes at once, with its line in MEMORY.md, and Claude isn't asked.<br>
 **the test.** before a fix is written, Claude answers the same few questions twice: once with the old notes, once with the new. you see both answers and the score.<br>
 **held back.** if the new notes lose a right answer, the fix waits. you can still **write it anyway**.<br>
 **undo.** puts the old notes back.

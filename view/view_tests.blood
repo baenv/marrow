@@ -675,3 +675,39 @@ test "long text marks names, labels and rules, and leaves the rest" {
 }
 
 priv fn tone_at(r: Vec<Strip>, w: str) -> u8 { r[0].tone[std.text.find(r[0].text, w) ?? 0] }
+
+test "a note Claude can't settle is yours to keep or delete" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.able = true
+    let i = s.lib.notes.find_index({ n => n.advice is .Review }) ?? 99
+    let id = s.lib.notes[i].id.clone()
+    s.open = .Some(i)
+    let _ = on(mut s, .Resolve(i), ui.Cmds.new<Msg>())
+    // Not while Claude is on it.
+    let _ = on(mut s, .Delete(i), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .Keep(i), ui.Cmds.new<Msg>())
+    assert s.jobs.len() == 1 && s.out.deletes.len() == 0 && s.out.checked.len() == 0
+    told(mut s, s.jobs[0].id, .Text("I can't tell. I'd keep it."))
+    told(mut s, s.jobs[0].id, .End { ok: true, words: "" })
+    assert stage_word(s.jobs[0]) == "not settled, your call"
+    for size in [1180.0f32, 390.0] { let win = ui.Scene.open<Msg>(4096, size, 700.0); let _ = win.step_with(s, mut sh, ui.OutlineText {}, draw) }
+    let _ = on(mut s, .Keep(i), ui.Cmds.new<Msg>())
+    assert s.out.checked == [id.clone()] && stage_word(s.jobs[0]) == "done"
+    let _ = on(mut s, .Delete(i), ui.Cmds.new<Msg>())
+    let job = s.jobs[1].id
+    assert s.out.deletes == [(job, id.clone())] && s.busy(id) && s.out.orders.len() == 1
+    told(mut s, job, .Changed([id.clone()]))
+    told(mut s, job, .Text("Deleted."))
+    told(mut s, job, .End { ok: true, words: "" })
+    s.lib.notes[i].advice = .Gone
+    // The panel stays, with the way back.
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Delete(i), ui.Cmds.new<Msg>())
+    assert s.jobs.len() == 2 && s.jobs[1].changed.len() == 1
+    let _ = on(mut s, .Undo(job), ui.Cmds.new<Msg>())
+    assert s.out.undos == [job] && stage_word(s.jobs[1]) == "done"
+    let index = s.lib.notes.find_index({ n => n.kind is .Index }) ?? 99
+    let _ = on(mut s, .Delete(index), ui.Cmds.new<Msg>())
+    assert s.jobs.len() == 2
+}

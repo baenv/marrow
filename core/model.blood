@@ -44,7 +44,7 @@ pub struct Note {
     pub why: str = ""
     /// Whether the part of MEMORY.md that Claude loads names this note.
     pub listed: bool = true
-    /// When Claude last checked it for you and found it right. 0 is never.
+    /// When Claude or you last checked it and found it right. 0 is never.
     pub checked: i64 = 0
 }
 

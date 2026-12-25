@@ -7,7 +7,7 @@ const HELP: str = "marrow: see what Claude Code remembers, and whether it uses i
   marrow --sample   open the window with made-up notes
 
 It reads ~/.claude (or CLAUDE_CONFIG_DIR), and changes a note there only when you ask
-Claude in the window to. What was there stays in ~/.marrow/undo. Claude Code
+for it in the window. What was there stays in ~/.marrow/undo. Claude Code
 deletes its logs after a while, so marrow keeps the dates each note was used in
 ~/.marrow/history.tsv. That file never holds your messages.
 "
@@ -118,6 +118,7 @@ priv fn desk_on(mut d: Desk, move msg: marrow.view.Msg, move cmds: ui.Cmds<marro
             for i in d.page.out.undos { m.out.undos.push(i) }
             for i in d.page.out.writes { m.out.writes.push(i) }
             for c in d.page.out.checked { m.out.checked.push(c.clone()) }
+            for x in d.page.out.deletes { m.out.deletes.push(x.clone()) }
             true
         })
         if sent is .Some(_) { d.page.out = marrow.view.Outbox {} }

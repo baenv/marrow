@@ -24,6 +24,8 @@ pub struct Job {
     pub trial: Option<marrow.Trial> = .None
     /// The proof and the changed lines are unfolded.
     pub whole: bool = false
+    /// The note needs nothing more from you.
+    settled: bool = false
     /// Some of it wasn't written.
     lost: bool = false
     /// You had it written although the test held it back.
@@ -38,9 +40,9 @@ pub struct Job {
 }
 
 /// What waits for the app to carry it out.
-pub struct Outbox { pub orders: Vec<marrow.Order> = [], pub stops: Vec<u64> = [], pub undos: Vec<u64> = [], pub writes: Vec<u64> = [], pub checked: Vec<str> = [] }
+pub struct Outbox { pub orders: Vec<marrow.Order> = [], pub stops: Vec<u64> = [], pub undos: Vec<u64> = [], pub writes: Vec<u64> = [], pub checked: Vec<str> = [], pub deletes: Vec<(u64, str)> = [] }
 
-pub fn Outbox.is_empty(o: Outbox) -> bool { o.orders.len() + o.stops.len() + o.undos.len() + o.writes.len() + o.checked.len() == 0 }
+pub fn Outbox.is_empty(o: Outbox) -> bool { o.orders.len() + o.stops.len() + o.undos.len() + o.writes.len() + o.checked.len() + o.deletes.len() == 0 }
 
 const ASK: f32 = 52.0
 const TALK: f32 = 196.0
@@ -48,6 +50,9 @@ const TALK: f32 = 196.0
 const SHOWN: f32 = 330.0
 
 fn Job.busy(j: Job) -> bool { j.stage is .Waiting | .Working }
+
+/// Claude looked at the note, changed nothing and couldn't say that it's right.
+fn Job.yours(j: Job) -> bool { j.note is .Some(_) && j.stage is .Done && !j.settled && j.trial is .None && j.changed.len() == 0 && j.asks.len() == 0 }
 
 pub fn State.working(s: State) -> bool { s.jobs.any { j => j.busy() } }
 
@@ -98,9 +103,11 @@ priv fn State.brief(s: State, words: str, folder: str) -> str {
     out
 }
 
+priv fn State.next_id(s: State) -> u64 { std.num.max(s.lib.now, 0).to_u64() * 1000 + s.jobs.len() }
+
 /// `folder` is the project it is about, or nothing for all of them.
 priv fn State.order(mut s: State, words: str, prompt: str, note: Option<str>, folder: str) {
-    let id = std.num.max(s.lib.now, 0).to_u64() * 1000 + s.jobs.len()
+    let id = s.next_id()
     let (folders, reads): (Vec<str>, Vec<str>) = ([], [])
     for p in s.lib.projects {
         if folder.len() > 0 && p.folder != folder { continue }
@@ -165,9 +172,27 @@ fn Job.any_picked(j: Job) -> bool { j.asks.any { a => a.picked.contains(true) } 
 fn State.resolve(mut s: State, i: u64) {
     let id = s.lib.notes[i].id.clone()
     if !s.able || s.busy(id) || s.lib.notes[i].advice is .Gone { return }
-    let ask = "Resolve the note $id. marrow says of it: \"${s.lib.notes[i].why}\" Read it, and check what it claims against the project's folder if you can read that. If it is still right and only went unread or unchanged for long, write [[ok $id]] and change nothing. Otherwise correct what is wrong, in the note or in the MEMORY.md beside it. If another note says the same, keep the better one with everything both say, and delete the other. Then say in one or two sentences what you found and did."
+    let ask = "Resolve the note $id. marrow says of it: \"${s.lib.notes[i].why}\" Read it, and check what it claims against the project's folder if you can read that. If it is still right and only went unread or unchanged for long, write [[ok $id]] and change nothing. Otherwise correct what is wrong, in the note or in the MEMORY.md beside it. If another note says the same, keep the better one with everything both say, and delete the other. If you can't tell, change nothing: the user then presses keep or delete beside the note, so say which one you suggest and why. Then say in one or two sentences what you found and did."
     let words = "resolve ${s.lib.notes[i].title}"
     s.order(words, ask, .Some(id), s.lib.projects[s.lib.notes[i].project].folder.clone())
+}
+
+/// You say that note `i` is still right.
+fn State.keep(mut s: State, i: u64) {
+    let id = s.lib.notes[i].id.clone()
+    if !s.able || s.busy(id) || !(s.lib.notes[i].advice is .Review) { return }
+    if s.job_of(id) is .Some(j) { s.jobs[j].settled = true }
+    s.out.checked.push(id)
+}
+
+/// Deletes note `i` without asking Claude. The undo brings it back.
+fn State.delete(mut s: State, i: u64) {
+    let n: view marrow.Note = s.lib.notes[i]
+    if !s.able || s.busy(n.id) || n.advice is .Gone || n.kind is .Index { return }
+    let (id, note, words) = (s.next_id(), n.id.clone(), "delete ${n.title}")
+    let folder = s.lib.projects[n.project].folder.clone()
+    s.out.deletes.push((id, note.clone()))
+    s.jobs.push(Job { id, words, note: .Some(note), folder, stage: .Working, step: "deleting", settled: true })
 }
 
 /// The message a command stands for: the same one a click sends.
@@ -219,7 +244,7 @@ pub fn State.hear(mut s: State, id: u64, said: marrow.Said, move cmds: ui.Cmds<M
                 if c.0 == "ok" {
                     // Only a note it was asked about.
                     let mine = if s.jobs[j].note is .Some(n) { c.1 == n } else { near }
-                    if mine && s.lib.notes.any({ n => n.id == c.1 }) { s.out.checked.push(c.1.clone()) }
+                    if mine && s.lib.notes.any({ n => n.id == c.1 }) { s.out.checked.push(c.1.clone()); s.jobs[j].settled = true }
                     continue
                 }
                 if c.0 == "ask" || c.0 == "pick" {
@@ -282,7 +307,7 @@ priv fn press(mut v: ui.View<Msg>, key: str, words: str, name: str, move msg: Ms
 }
 
 fn stage_word(j: Job) -> str {
-    match j.stage { .Waiting => "waiting", .Working => j.step.clone(), .Done => if j.lost { "partly written" } else if j.sent { "written anyway" } else if j.trial is .Some(t) { if t.broken || t.tests.len() == 0 { "done, not tested" } else { "done and tested" } } else { "done" }, .Held => "not written", .Failed => if j.lost { "not written" } else { "didn't work" }, .Stopped => "stopped" }
+    match j.stage { .Waiting => "waiting", .Working => j.step.clone(), .Done => if j.lost { "partly written" } else if j.sent { "written anyway" } else if j.trial is .Some(t) { if t.broken || t.tests.len() == 0 { "done, not tested" } else { "done and tested" } } else if j.yours() { "not settled, your call" } else { "done" }, .Held => "not written", .Failed => if j.lost { "not written" } else { "didn't work" }, .Stopped => "stopped" }
 }
 
 /// A note's file and its project, for a line that may name notes of several projects.
@@ -298,7 +323,7 @@ fn report(mut v: ui.View<Msg>, s: State, j: Job, most: u64, w: f32, p: Look) {
     let busy = j.busy()
     v.row("stage", ui.Box { w: .Fixed(w), h: .Fixed(24.0), align: .Center, gap: 6.0 }) { mut v =>
         heart(mut v, j, s.still, p)
-        line(mut v, "t", stage_word(j), w - 150.0, 12.0, TEXT, if busy || j.stage is .Failed | .Held { p.red } else { p.dim })
+        line(mut v, "t", stage_word(j), w - 150.0, 12.0, TEXT, if busy || j.stage is .Failed | .Held || j.yours() { p.red } else { p.dim })
         v.space()
         if busy { press(mut v, "stop", "stop", "Stop: ${j.words}", .Stop(j.id), p) }
         else if j.stage is .Held && !j.sent { press(mut v, "write", "write it anyway", "Write it anyway: ${j.words}", .Write(j.id), p) }
@@ -348,14 +373,21 @@ fn asks(mut v: ui.View<Msg>, j: Job, w: f32, p: Look) {
     }
 }
 
-/// "resolve" on the open note, and how that goes.
+/// What you can do about the open note, and how that goes.
 fn settle(mut v: ui.View<Msg>, s: State, i: u64, w: f32, p: Look) {
     if !s.able { return }
     let n: view marrow.Note = s.lib.notes[i]
     let job = s.job_of(n.id)
-    if job is .None && !(n.advice is .Fix | .Review) { return }
+    let mine = !(n.advice is .Gone) && !s.busy(n.id)
+    if job is .None && !mine { return }
     v.col("settle", ui.Box { w: .Fixed(w), gap: 8.0, pad: ui.Insets { top: 12.0 } }) { mut v =>
-        if n.advice is .Fix | .Review && !s.busy(n.id) { action(mut v, "go", "resolve", 96.0, .Resolve(i), p) }
+        if mine && (n.advice is .Fix | .Review || !(n.kind is .Index)) {
+            v.row("acts", ui.Box { w: .Fixed(w), gap: 8.0 }) { mut v =>
+                if n.advice is .Fix | .Review { action(mut v, "go", "resolve", 96.0, .Resolve(i), p) }
+                if n.advice is .Review { action(mut v, "keep", "keep", 72.0, .Keep(i), p) }
+                if !(n.kind is .Index) { action(mut v, "delete", "delete", 84.0, .Delete(i), p) }
+            }
+        }
         if job is .Some(j) { v.col("how", ui.Box { w: .Fixed(w) }) { mut v => report(mut v, s, s.jobs[j], 12, w, p) } }
     }
 }

@@ -164,6 +164,34 @@ fn let_go(at: Places, id: u64) -> Back needs { std.sys.Fs } {
     back
 }
 
+/// Deletes the note `id` and its line in the index beside it, like a change of Claude's. `order` names the undo.
+fn delete_note(at: Places, id: str, order: u64) -> Back needs { std.sys.Fs } fails { std.sys.IoError } {
+    let cut = std.text.find(id, "/memory/") ?? return Back {}
+    let (folder, file) = (id[0..cut].clone(), id[cut + 8..id.len()].clone())
+    let work = "${at.home}/.marrow/work/$order"
+    defer { std.sys.Fs.remove_tree(work) ?? () }
+    lay_out(at, work, [folder.clone()])?
+    write_note("$work/new/$id", "")?
+    let index = "$work/new/$folder/memory/MEMORY.md"
+    let was = std.sys.Fs.read_text(index) ?? ""
+    // A line that lists other notes too stays.
+    let lines = [l.clone() for l in std.text.split(was, "\n") if !lists_only(l, file)]
+    if was.len() > 0 { write_note(index, std.text.join(lines, "\n"))? }
+    bring_back(at, work, "${at.home}/.marrow/undo/$order", [folder.clone()])
+}
+
+priv fn lists_only(line: str, file: str) -> bool {
+    let all = marrow.links(line)
+    all.len() > 0 && !all.any { l => l.0 != file }
+}
+
+/// What the window hears about a note it wanted deleted.
+fn deleted(b: Back) -> Vec<marrow.Said> {
+    if b.words().len() > 0 { return [.Unwritten(b.words()), .End { ok: true, words: "" }] }
+    let words = if b.changed.len() == 0 { "Its file was already gone." } else if b.changed.any({ c => c.ends_with("/memory/MEMORY.md") }) { "Deleted, with its line in MEMORY.md." } else { "Deleted." }
+    [.Changed(b.changed.clone()), .Text(words), .End { ok: true, words: "" }]
+}
+
 /// Removes the copies that a crash left behind. One younger than half a day may be at work in another window.
 fn sweep(at: Places, now: i64) needs { std.sys.Fs } {
     for e in listed("${at.home}/.marrow/work") {
@@ -390,11 +418,11 @@ pub fn crew(at: Places, mail: u64, quick: bool) needs { std.sys.Fs, std.sys.Proc
     }
 }
 
-/// Undoes, and writes what was held back, on a thread of its own: Claude may keep the others busy for minutes.
+/// Undoes, deletes, and writes what was held back, on a thread of its own: Claude may keep the others busy for minutes.
 /// It ends when the window closes, after what was still asked of it.
 pub fn amend(at: Places, mail: u64) needs { std.sys.Fs, std.sys.Clock } {
     loop {
-        let got = std.hot.try_with_box_mut<Mail, (Vec<u64>, Vec<u64>, bool)>(mail, |mut m: Mail| (std.mem.replace<Vec<u64>>(mut m.out.undos, []), std.mem.replace<Vec<u64>>(mut m.out.writes, []), m.stop)) ?? ([], [], false)
+        let got = std.hot.try_with_box_mut<Mail, (Vec<u64>, Vec<u64>, bool, Vec<(u64, str)>)>(mail, |mut m: Mail| (std.mem.replace<Vec<u64>>(mut m.out.undos, []), std.mem.replace<Vec<u64>>(mut m.out.writes, []), m.stop, std.mem.replace<Vec<(u64, str)>>(mut m.out.deletes, []))) ?? ([], [], false, [])
         for id in got.0 {
             let left: Option<u64> = try { .Some(take_back(at, "${at.home}/.marrow/undo/$id")?) } catch { std.sys.IoError { .. } => .None }
             let words = if left is .Some(n) { if n == 0 { "Undone." } else { "Undone, but for ${marrow.count(n, "note", "")} that changed again since." } } else { "The undo didn't work. The old text is in ~/.marrow/undo/$id." }
@@ -405,7 +433,11 @@ pub fn amend(at: Places, mail: u64) needs { std.sys.Fs, std.sys.Clock } {
             let kept = if back.left.len() + back.failed.len() > 0 { "${back.words()} The new text is in ~/.marrow/held/$id." } else { "Nothing was written: marrow couldn't find the new text." }
             let _ = tell(mail, id, if back.words().len() == 0 && back.changed.len() > 0 { came(back) } else if back.changed.len() > 0 { [.Changed(back.changed.clone()), .Unwritten(kept)] } else { [.Unwritten(kept)] })
         }
-        if got.0.len() + got.1.len() > 0 { continue }
+        for d in got.3 {
+            let news: Vec<marrow.Said> = try { deleted(delete_note(at, d.1, d.0)?) } catch { std.sys.IoError { path, .. } => [marrow.Said.End { ok: false, words: "Nothing was deleted: marrow couldn't use $path." }] }
+            let _ = tell(mail, d.0, news)
+        }
+        if got.0.len() + got.1.len() + got.3.len() > 0 { continue }
         if got.2 { return }
         std.sys.Clock.sleep(std.time.millis(100))
     }

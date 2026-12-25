@@ -296,3 +296,22 @@ test "copies that a crash left behind go, those at work stay" {
         assert [e.name.clone() for e in listed("/h/.marrow/work")] == ["1798090000000", "mine"]
     }
 }
+
+test "a deleted note takes its own line out of the index, and the undo brings both back" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
+        let dir = "$ROOT/$SHOP/memory"
+        let index = "# Notes\nUse pnpm.\n- [a](a.md)\n- [b](./b.md)\n- [a](a.md) and [c](c.md)\n"
+        for f in ["a.md", "b.md", "c.md"] { put("$dir/$f", f)? }
+        put("$dir/MEMORY.md", index)?
+        let one = delete_note(at(), "$SHOP/memory/a.md", 7)?
+        assert one.changed.len() == 2 && one.words() == "" && !std.sys.Fs.exists("$dir/a.md")? && read_text("$dir/b.md") == "b.md"
+        assert read_text("$dir/MEMORY.md") == "# Notes\nUse pnpm.\n- [b](./b.md)\n- [a](a.md) and [c](c.md)\n"
+        assert !std.sys.Fs.exists("/h/.marrow/work/7")? && deleted(one).contains(.Text("Deleted, with its line in MEMORY.md."))
+        assert take_back(at(), "/h/.marrow/undo/7")? == 0 && read_text("$dir/a.md") == "a.md" && read_text("$dir/MEMORY.md") == index
+        // A note that is linked as ./b.md, one no index lists, and one that is gone already.
+        assert delete_note(at(), "$SHOP/memory/b.md", 8)?.changed.len() == 2 && !read_text("$dir/MEMORY.md").contains("b.md")
+        put("$ROOT/-h-two/memory/deep/x.md", "x")?
+        assert delete_note(at(), "-h-two/memory/deep/x.md", 9)?.changed == ["-h-two/memory/deep/x.md"] && !std.sys.Fs.exists("$ROOT/-h-two/memory/MEMORY.md")?
+        assert deleted(delete_note(at(), "-h-two/memory/deep/x.md", 10)?).contains(.Text("Its file was already gone."))
+    }
+}

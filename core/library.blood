@@ -120,7 +120,7 @@ pub fn Library.drop_note(mut lib: Library, id: str) {
     lib.notes[i].why = GONE
 }
 
-/// Notes that Claude checked note `id` and found it right.
+/// Notes that Claude or you checked note `id` and found it right.
 pub fn Library.check(mut lib: Library, id: str) { if lib.find(id) is .Some(i) { lib.notes[i].checked = lib.now } }
 
 pub fn Library.add_history(mut lib: Library, move h: History) {
