@@ -119,15 +119,15 @@ priv fn torn(mut c: ui.canvas.Ctx, w: f32, h: f32, seed: u64, ink: ui.Color) {
     }
 }
 
-/// Black capitals on torn red. It marks the one thing on a line that matters.
-fn stamp(mut v: ui.View<Msg>, key: str, words: str, size: f32, p: Look) {
+/// Black capitals on a torn block of `ink`. It marks the one thing on a line that matters.
+fn stamp(mut v: ui.View<Msg>, key: str, words: str, size: f32, ink: ui.Color, p: Look) {
     let said = caps(words)
     let w = cells(said).to_f32() * size * EM + size * 0.95
     let h = std.f32.floor(size * 1.62)
     let seed = words.len() * 7 + words.byte(0).to_u64()
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         v.col_rev("ink", 1 | (seed << 1) | ((w * 4.0).to_u64() << 16), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-            v.canvas_static("c", ui.Size { w, h }) { mut c => torn(mut c, w, h, seed, p.stamp) }
+            v.canvas_static("c", ui.Size { w, h }) { mut c => torn(mut c, w, h, seed, ink) }
         }
         let st = v.style(ui.Style { font: ui.Font.aligned(size, BOLD, .Center), color: .Some(p.ground), transition: .Snap })
         v.text_box("t", said, .Fixed(w), .Fixed(h), st)

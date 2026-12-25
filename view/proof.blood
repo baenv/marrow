@@ -39,7 +39,19 @@ fn Job.pump(mut j: Job) -> bool {
     j.ended < SETTLE
 }
 
-/// A winding vein that fills as the work gets on, with a pulse in it and a drop at its head. It stays when the work is over.
+/// Frames after the end in which the vein folds away.
+const FOLDS: f32 = 30.0
+
+/// The room the vein takes: all of it while Claude works, and none once it has run full. What marrow does itself has none.
+fn Job.vein_height(j: Job, still: bool) -> f32 {
+    if j.swift { return 0.0 }
+    if j.busy() { return VEIN }
+    if still || !(j.stage is .Done) || j.asks.len() > 0 || j.yours() { return 0.0 }
+    let left = 1.0 - ease((j.ended.to_f32() - REST.to_f32()) / FOLDS)
+    if left <= 0.01 { 0.0 } else { std.f32.ceil(VEIN * left) }
+}
+
+/// A winding vein that fills as the work gets on, with a pulse in it and a drop at its head.
 fn vein(mut v: ui.View<Msg>, j: Job, still: bool, w: f32, p: Look) {
     v.stack("vein", ui.Box { w: .Fixed(w), h: .Fixed(VEIN) }) { mut v =>
         v.decorative()
@@ -77,8 +89,13 @@ fn vein(mut v: ui.View<Msg>, j: Job, still: bool, w: f32, p: Look) {
     }
 }
 
-/// The drop before a request: it beats while Claude works, and bursts once when that is done.
+/// The drop before a request: it beats while Claude works, bursts once when that is done, and leaves a tick.
 fn heart(mut v: ui.View<Msg>, j: Job, still: bool, p: Look) {
+    let over = still || j.ended >= REST || j.swift
+    let mark: Option<(Shape, Tint)> = if j.asking() || j.yours() { .Some((.Voice, .Wet)) }
+        else if j.stage is .Done && over { .Some((.Tick, .Bone)) }
+        else if j.stage is .Held | .Failed | .Stopped { .Some((.Cross, .Near)) } else { .None }
+    if mark is .Some(m) { icon(mut v, "i", m.0, 14.0, m.1, p); return }
     let busy = j.stage is .Working
     let beat = if busy && !still { thump(j.tick % BEAT) } else { 0.0 }
     let hit = if still || busy || j.ended == 0 || j.ended >= REST || !(j.stage is .Done) { 0.0 } else { std.f32.exp(0.0 - j.ended.to_f32() / 9.0) }
@@ -112,10 +129,11 @@ priv fn score(mut v: ui.View<Msg>, key: str, name: str, marks: Vec<marrow.Mark>,
 }
 
 priv fn side(mut v: ui.View<Msg>, key: str, name: str, m: marrow.Mark, said: str, w: f32, p: Look) {
-    quote(mut v, key, name, "${mark_word(m)}: $said", [], 3, w, if m is .Right { p.red } else { p.dim }, p)
+    quote(mut v, key, name, "${mark_word(m)}: $said", [], 3, w, p.dim, p)
 }
 
-/// The test of a change: the score, then each question with both answers. The proofs and the changed lines unfold.
+/// The test of a change: the score, then the questions whose answer changed. The others, the proofs and the changed
+/// lines unfold.
 fn trial(mut v: ui.View<Msg>, s: State, j: Job, t: marrow.Trial, w: f32, p: Look) {
     let since = if s.still { SETTLE } else { j.ended }
     v.col("trial", ui.Box { w: .Fixed(w), gap: 4.0, pad: ui.Insets { top: 4.0, bottom: 6.0 } }) { mut v =>
@@ -123,10 +141,13 @@ fn trial(mut v: ui.View<Msg>, s: State, j: Job, t: marrow.Trial, w: f32, p: Look
         if t.tests.len() > 0 && (!t.broken || t.worse()) {
             score(mut v, "was", "before", [q.was for q in t.tests], 0, since, w, p)
             score(mut v, "now", "after", [q.is_now for q in t.tests], t.tests.len() * 9 + 12, since, w, p)
-            for i in 0..t.tests.len() {
+            for k in 0..t.tests.len() * 2 {
+                let i = k % t.tests.len()
                 let q: view marrow.Test = t.tests[i]
+                let same = q.was == q.is_now
+                if same != (k >= t.tests.len()) || (same && !j.whole) { continue }
                 v.col_ix(i, ui.Box { w: .Fixed(w), gap: 3.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
-                    para(mut v, "q", "${i + 1}. ${q.question}", w, 12.5, TEXT, p.text)
+                    para(mut v, "q", q.question, w, 12.5, TEXT, p.text)
                     if q.yours { word(mut v, "y", "you asked this before", 12.0, TEXT, p.faint) }
                     side(mut v, "b", "before", q.was, q.before, w, p)
                     side(mut v, "a", "after", q.is_now, q.after, w, p)
@@ -146,7 +167,8 @@ fn trial(mut v: ui.View<Msg>, s: State, j: Job, t: marrow.Trial, w: f32, p: Look
                 }
             }
         }
-        press(mut v, "whole", if j.whole { "hide proof and changes" } else { "show proof and changes" }, if j.whole { "Hide the proof and the changed lines" } else { "Show the proof and the changed lines" }, .Proof(j.id), p)
+        let same = t.tests.count { q => q.was == q.is_now }
+        press(mut v, "whole", if j.whole { "hide proof" } else if same > 0 && !t.broken { "show proof and ${marrow.count(same, "unchanged answer", "")}" } else { "show proof" }, if j.whole { "Hide the proof and the changed lines" } else { "Show the proof and the changed lines" }, .Proof(j.id), p)
     }
 }
 

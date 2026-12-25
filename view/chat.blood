@@ -1,4 +1,4 @@
-/// Asking Claude from inside marrow: the box under the pages, "resolve" on a note, and what comes back.
+/// Asking Claude from inside marrow: the box under the pages, the buttons on a note, and what comes back.
 namespace marrow.view
 
 @derive(Copy, Eq) pub enum Stage { Waiting, Working, Done, Held, Failed, Stopped }
@@ -6,7 +6,7 @@ namespace marrow.view
 /// A question Claude asks back. `many` lets you pick more than one option.
 pub struct Choice { pub question: str, pub options: Vec<str>, pub many: bool, pub picked: Vec<bool> }
 
-/// One request. `note` is set when it came from "resolve".
+/// One request. `note` is set when it came from the buttons on a note.
 pub struct Job {
     pub id: u64
     pub words: str
@@ -19,8 +19,14 @@ pub struct Job {
     /// The ids of notes it changed. Empty again after an undo.
     pub changed: Vec<str> = []
     pub asks: Vec<Choice> = []
-    /// You answered what it asked.
+    /// The question on screen, and whether you answered them all.
+    turn: u64 = 0
     pub replied: bool = false
+    /// marrow does it alone and at once, without Claude.
+    swift: bool = false
+    /// When it started, in seconds.
+    began: i64 = 0
+    undone: bool = false
     pub trial: Option<marrow.Trial> = .None
     /// The proof and the changed lines are unfolded.
     pub whole: bool = false
@@ -40,19 +46,23 @@ pub struct Job {
 }
 
 /// What waits for the app to carry it out.
-pub struct Outbox { pub orders: Vec<marrow.Order> = [], pub stops: Vec<u64> = [], pub undos: Vec<u64> = [], pub writes: Vec<u64> = [], pub checked: Vec<str> = [], pub deletes: Vec<(u64, str)> = [] }
+pub struct Outbox { pub orders: Vec<marrow.Order> = [], pub stops: Vec<u64> = [], pub undos: Vec<u64> = [], pub writes: Vec<u64> = [], pub checked: Vec<str> = [], pub deletes: Vec<(u64, str)> = [], pub lists: Vec<(u64, str)> = [], pub drops: Vec<u64> = [] }
 
-pub fn Outbox.is_empty(o: Outbox) -> bool { o.orders.len() + o.stops.len() + o.undos.len() + o.writes.len() + o.checked.len() + o.deletes.len() == 0 }
+pub fn Outbox.is_empty(o: Outbox) -> bool { o.orders.len() + o.stops.len() + o.undos.len() + o.writes.len() + o.checked.len() + o.deletes.len() + o.lists.len() + o.drops.len() == 0 }
 
 const ASK: f32 = 52.0
 const TALK: f32 = 196.0
-/// The same with a test or a question to show.
-const SHOWN: f32 = 330.0
+/// The same while Claude works, and at most with a test or a question to show.
+const WORK: f32 = 124.0
+const SHOWN: f32 = 420.0
 
 fn Job.busy(j: Job) -> bool { j.stage is .Waiting | .Working }
 
 /// Claude looked at the note, changed nothing and couldn't say that it's right.
 fn Job.yours(j: Job) -> bool { j.note is .Some(_) && j.stage is .Done && !j.settled && j.trial is .None && j.changed.len() == 0 && j.asks.len() == 0 }
+
+/// It waits for your answers.
+fn Job.asking(j: Job) -> bool { j.asks.len() > 0 && !j.replied && j.stage is .Done }
 
 pub fn State.working(s: State) -> bool { s.jobs.any { j => j.busy() } }
 
@@ -68,9 +78,17 @@ fn State.job_of(s: State, id: str) -> Option<u64> {
 /// Whether Claude is on note `id` right now.
 fn State.busy(s: State, id: str) -> bool { if s.job_of(id) is .Some(j) { s.jobs[j].busy() } else { false } }
 
+/// Whether Claude has note `n` in hand: it was sent to it, or a question took it there.
+fn State.at_work(s: State, n: marrow.Note) -> bool {
+    s.busy(n.id) || s.jobs.any({ j => j.stage is .Working && j.note is .None && j.step.contains(n.file) && !(n.kind is .Index) && n.id.starts_with(j.folder) })
+}
+
 /// The room the box and the answers take under a page.
 fn State.dock_height(s: State, tall: f32) -> f32 {
-    if !s.able { 0.0 } else if s.talking && s.jobs.len() > 0 { ASK + (if s.jobs[s.jobs.len() - 1].trial is .Some(_) || s.jobs[s.jobs.len() - 1].asks.len() > 0 { std.num.min(SHOWN, tall * 0.33) } else { TALK }) } else { ASK }
+    if !s.able { return 0.0 }
+    if !s.talking || s.jobs.len() == 0 { return ASK }
+    let j: view Job = s.jobs[s.jobs.len() - 1]
+    ASK + (if j.busy() { WORK } else if j.trial is .Some(_) || j.asking() { std.num.min(SHOWN, tall * 0.42) } else { TALK })
 }
 
 priv fn kind_key(k: marrow.Kind) -> str {
@@ -147,7 +165,8 @@ fn State.pick(mut s: State, id: u64, q: u64, o: u64) {
     let was = s.jobs[j].asks[q].picked[o]
     if !s.jobs[j].asks[q].many { for k in 0..s.jobs[j].asks[q].picked.len() { s.jobs[j].asks[q].picked[k] = false } }
     s.jobs[j].asks[q].picked[o] = !was
-    if s.jobs[j].asks.len() == 1 && !s.jobs[j].asks[0].many { s.reply(id) }
+    if s.jobs[j].asks[q].many || was { return }
+    if s.jobs[j].asks.len() == 1 { s.reply(id) } else if q + 1 < s.jobs[j].asks.len() { s.jobs[j].turn = q + 1 }
 }
 
 /// Sends what you picked. Claude goes on from there.
@@ -172,15 +191,21 @@ fn Job.any_picked(j: Job) -> bool { j.asks.any { a => a.picked.contains(true) } 
 fn State.resolve(mut s: State, i: u64) {
     let id = s.lib.notes[i].id.clone()
     if !s.able || s.busy(id) || s.lib.notes[i].advice is .Gone { return }
-    let ask = "Resolve the note $id. marrow says of it: \"${s.lib.notes[i].why}\" Read it, and check what it claims against the project's folder if you can read that. If it is still right and only went unread or unchanged for long, write [[ok $id]] and change nothing. Otherwise correct what is wrong, in the note or in the MEMORY.md beside it. If another note says the same, keep the better one with everything both say, and delete the other. If you can't tell, change nothing: the user then presses keep or delete beside the note, so say which one you suggest and why. Then say in one or two sentences what you found and did."
-    let words = "resolve ${s.lib.notes[i].title}"
+    let ask = "Resolve the note $id. marrow says of it: \"${s.lib.notes[i].why}\" Read it, and check what it claims against the project's folder if you can read that. If it is still right and only went unread or unchanged for long, write [[ok $id]] and change nothing. Otherwise correct what is wrong, in the note or in the MEMORY.md beside it. If another note says the same, keep the better one with everything both say, and delete the other. If you can't tell, change nothing: the user then chooses with the buttons beside the note, so say which one you suggest and why. Then say in one or two sentences what you found and did."
+    let words = "${if s.lib.notes[i].advice is .Fix { "fix" } else { "check" }} ${s.lib.notes[i].title}"
     s.order(words, ask, .Some(id), s.lib.projects[s.lib.notes[i].project].folder.clone())
+}
+
+/// Whether a word from you is all that note `i` needs: it is old or unread, or says what another one says.
+fn State.keepable(s: State, i: u64) -> bool {
+    let n: view marrow.Note = s.lib.notes[i]
+    n.advice is .Review || (n.advice is .Fix && n.listed && !(n.kind is .Index))
 }
 
 /// You say that note `i` is still right.
 fn State.keep(mut s: State, i: u64) {
     let id = s.lib.notes[i].id.clone()
-    if !s.able || s.busy(id) || !(s.lib.notes[i].advice is .Review) { return }
+    if !s.able || s.busy(id) || !s.keepable(i) { return }
     if s.job_of(id) is .Some(j) { s.jobs[j].settled = true }
     s.out.checked.push(id)
 }
@@ -192,7 +217,36 @@ fn State.delete(mut s: State, i: u64) {
     let (id, note, words) = (s.next_id(), n.id.clone(), "delete ${n.title}")
     let folder = s.lib.projects[n.project].folder.clone()
     s.out.deletes.push((id, note.clone()))
-    s.jobs.push(Job { id, words, note: .Some(note), folder, stage: .Working, step: "deleting", settled: true })
+    s.jobs.push(Job { id, words, note: .Some(note), folder, stage: .Working, step: "deleting", settled: true, swift: true, began: s.wall })
+}
+
+/// Adds the line for note `i` that MEMORY.md lacks, without asking Claude.
+fn State.enlist(mut s: State, i: u64) {
+    let n: view marrow.Note = s.lib.notes[i]
+    if !s.able || s.busy(n.id) || n.named || n.advice is .Gone { return }
+    let (id, note, words) = (s.next_id(), n.id.clone(), "add ${n.title} to MEMORY.md")
+    let folder = s.lib.projects[n.project].folder.clone()
+    s.out.lists.push((id, note.clone()))
+    s.jobs.push(Job { id, words, note: .Some(note), folder, stage: .Working, step: "adding a line", settled: true, swift: true, began: s.wall })
+}
+
+/// Lets go of a change the test held back.
+fn State.discard(mut s: State, id: u64) {
+    let j = s.jobs.find_index({ j => j.id == id }) ?? return
+    if !(s.jobs[j].stage is .Held) || s.jobs[j].sent { return }
+    s.jobs[j].stage = .Stopped
+    s.jobs[j].trial = .None
+    s.jobs[j].answer = "Discarded. Nothing was changed."
+    s.out.drops.push(id)
+}
+
+/// Lets go of it, and has Claude start over.
+fn State.again(mut s: State, id: u64) {
+    let j = s.jobs.find_index({ j => j.id == id }) ?? return
+    if !(s.jobs[j].stage is .Held) || s.jobs[j].sent { return }
+    s.discard(id)
+    let (words, folder) = (s.jobs[j].words.clone(), s.jobs[j].folder.clone())
+    if s.jobs[j].note is .Some(n) { if s.lib.notes.find_index({ x => x.id == n }) is .Some(i) { s.resolve(i) } } else { s.order(words, words, .None, folder) }
 }
 
 /// The message a command stands for: the same one a click sends.
@@ -228,7 +282,7 @@ pub fn State.hear(mut s: State, id: u64, said: marrow.Said, move cmds: ui.Cmds<M
     let j = s.jobs.find_index({ j => j.id == id }) ?? return move cmds
     match said {
         // One that was stopped while it waited stays stopped.
-        .Start => { if !(s.jobs[j].stage is .Waiting) { return move cmds }; s.jobs[j].stage = .Working; s.jobs[j].step = "thinking"; stir(mut s, mut cmds) }
+        .Start => { if !(s.jobs[j].stage is .Waiting) { return move cmds }; s.jobs[j].stage = .Working; s.jobs[j].step = "thinking"; s.jobs[j].began = s.wall; stir(mut s, mut cmds) }
         .Step(words) => { s.jobs[j].step = words.clone(); s.jobs[j].steps += 1 }
         .Trying(words) => { s.jobs[j].step = words.clone(); s.jobs[j].trying += 1 }
         .Tried(t) => { s.jobs[j].trial = .Some(t.clone()) }
@@ -282,7 +336,11 @@ pub fn State.hear(mut s: State, id: u64, said: marrow.Said, move cmds: ui.Cmds<M
             if !ok { s.jobs[j].answer = if words.len() > 0 { words.clone() } else { "Claude stopped before it was done." } }
             else if s.jobs[j].answer.len() == 0 && s.jobs[j].asks.len() == 0 { s.jobs[j].answer = "Done." }
         }
-        .Undone(words) => { s.jobs[j].changed = []; s.jobs[j].answer.push("\n\n$words") }
+        .Undone(words) => {
+            s.jobs[j].changed = []
+            s.jobs[j].undone = true
+            if s.jobs[j].swift { s.jobs[j].answer = words.clone() } else { s.jobs[j].answer.push("\n\n$words") }
+        }
     }
     move cmds
 }
@@ -297,17 +355,61 @@ fn State.stop(mut s: State, id: u64) {
 
 // Drawing.
 
-/// A small word to press.
-priv fn press(mut v: ui.View<Msg>, key: str, words: str, name: str, move msg: Msg, p: Look) {
-    v.stack(key, ui.Box { w: .Fixed(cells(words).to_f32() * 12.0 * EM + 2.0), h: .Fixed(24.0) }) { mut v =>
+/// A small word to press. The line under it says so.
+fn press(mut v: ui.View<Msg>, key: str, words: str, name: str, move msg: Msg, p: Look) {
+    let w = cells(words).to_f32() * 12.0 * EM + 2.0
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(24.0) }) { mut v =>
         let near = v.is_hovered(v.scope_id().child("b"))
         hit(mut v, name, ui.Style { bg: .Some(ui.Color.clear()) }, false, move msg)
-        v.row("f", ui.Box { h: .Fill, align: .Center }) { mut v => v.decorative(); word(mut v, "t", words, 12.0, TEXT, if near { p.text } else { p.red }) }
+        v.col("f", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+            v.decorative()
+            word(mut v, "t", words, 12.0, TEXT, if near { p.text } else { p.dim })
+            v.rect("u", ui.Box { w: .Fixed(w - 2.0), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(if near { p.text } else { p.edge }) }) })
+        }
+    }
+}
+
+/// How much a button asks to be pressed: the one marrow suggests, the others, and the one to think about first.
+@derive(Copy, Eq) enum Weight { Loud, Plain, Quiet }
+
+fn button_width(words: str) -> f32 { cells(words).to_f32() * 12.5 * EM + 22.0 }
+
+fn button(mut v: ui.View<Msg>, key: str, words: str, name: str, weight: Weight, move msg: Msg, p: Look) {
+    v.stack(key, ui.Box { w: .Fixed(button_width(words)), h: .Fixed(if v.width() < 720.0 { 44.0 } else { 32.0 }) }) { mut v =>
+        let near = v.is_hovered(v.scope_id().child("b"))
+        let bg = if weight is .Loud { if near { p.red } else { p.stamp } } else if near { p.wash } else { ui.Color.clear() }
+        hit(mut v, name, ui.Style { bg: .Some(bg), border_w: 1.0, border: .Some(if weight is .Loud { bg } else if weight is .Plain { p.edge } else { p.line }), hover_border: .Some(if weight is .Loud { p.red } else { p.dim }) }, false, move msg)
+        v.row("f", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            word(mut v, "t", words, 12.5, if weight is .Loud { BOLD } else { TEXT }, if weight is .Loud { p.ground } else if near { p.text } else if weight is .Plain { p.body } else { p.dim })
+        }
     }
 }
 
 fn stage_word(j: Job) -> str {
-    match j.stage { .Waiting => "waiting", .Working => j.step.clone(), .Done => if j.lost { "partly written" } else if j.sent { "written anyway" } else if j.trial is .Some(t) { if t.broken || t.tests.len() == 0 { "done, not tested" } else { "done and tested" } } else if j.yours() { "not settled, your call" } else { "done" }, .Held => "not written", .Failed => if j.lost { "not written" } else { "didn't work" }, .Stopped => "stopped" }
+    match j.stage {
+        .Waiting => "waiting", .Working => j.step.clone(), .Stopped => "stopped"
+        .Held => if j.sent { "writing it" } else { "not written" }
+        .Failed => if j.lost { "not written" } else { "didn't work" }
+        .Done => {
+            if j.undone { return "undone" }
+            if j.lost { return "partly written" }
+            if j.sent { return "written anyway" }
+            if j.asking() { return "needs your answer" }
+            if j.trial is .Some(t) { return if t.broken || t.tests.len() == 0 { "done, not tested" } else { "done and tested" } }
+            if j.yours() { "couldn't decide, your call" } else { "done" }
+        }
+    }
+}
+
+/// Which step it is on and for how long, as far as anybody knows.
+fn State.pace_word(s: State, j: Job) -> str {
+    if j.swift || !(j.stage is .Working) { return "" }
+    let k = j.steps + j.trying
+    let step = if k > 0 { "step $k" } else { "" }
+    if j.began == 0 || s.wall <= j.began { return step }
+    let t = s.wall - j.began
+    "$step${if k > 0 { ", " } else { "" }}${if t < 60 { "$t s" } else { "${t / 60} min ${t % 60} s" }}"
 }
 
 /// A note's file and its project, for a line that may name notes of several projects.
@@ -321,54 +423,79 @@ fn State.where_is(s: State, id: str) -> str {
 /// How a request stands: the step it is on, or its answer, with the way to stop or undo it.
 fn report(mut v: ui.View<Msg>, s: State, j: Job, most: u64, w: f32, p: Look) {
     let busy = j.busy()
-    v.row("stage", ui.Box { w: .Fixed(w), h: .Fixed(24.0), align: .Center, gap: 6.0 }) { mut v =>
+    v.row("stage", ui.Box { w: .Fixed(w), h: .Fixed(if v.width() < 720.0 { 46.0 } else { 36.0 }), align: .Center, gap: 6.0 }) { mut v =>
         heart(mut v, j, s.still, p)
-        line(mut v, "t", stage_word(j), w - 150.0, 12.0, TEXT, if busy || j.stage is .Failed | .Held || j.yours() { p.red } else { p.dim })
+        let pace = s.pace_word(j)
+        let ends = if busy && !j.swift { button_width("stop") } else if j.changed.len() > 0 { button_width("undo") } else { 0.0 }
+        line(mut v, "t", stage_word(j), w - 36.0 - ends - cells(pace).to_f32() * 12.0 * EM, 12.0, if busy || j.asking() || j.stage is .Held { BOLD } else { TEXT }, if busy || j.stage is .Failed | .Held || j.asking() { p.text } else { p.dim })
+        if pace.len() > 0 { word(mut v, "p", pace, 12.0, TEXT, p.faint) }
         v.space()
-        if busy { press(mut v, "stop", "stop", "Stop: ${j.words}", .Stop(j.id), p) }
-        else if j.stage is .Held && !j.sent { press(mut v, "write", "write it anyway", "Write it anyway: ${j.words}", .Write(j.id), p) }
-        else if j.changed.len() > 0 { press(mut v, "undo", "undo", "Undo: ${j.words}", .Undo(j.id), p) }
+        if busy && !j.swift { button(mut v, "stop", "stop", "Stop: ${j.words}", .Plain, .Stop(j.id), p) }
+        else if j.changed.len() > 0 { button(mut v, "undo", "undo", "Undo: ${j.words}", .Plain, .Undo(j.id), p) }
     }
-    vein(mut v, j, s.still, w, p)
-    if j.trial is .Some(t) { if !busy { trial(mut v, s, j, t, w, p) } }
+    let high = j.vein_height(s.still)
+    if high > 0.0 { v.row("run", ui.Box { w: .Fixed(w), h: .Fixed(high), style: v.style(ui.Style { clip_children: true }) }) { mut v => vein(mut v, j, s.still, w, p) } }
     if j.answer.len() > 0 { prose(mut v, "answer", strips(j.answer, [], w, 12.5), most, w, 12.5, p.body, p) }
-    if j.asks.len() > 0 && !busy { asks(mut v, j, w, p) }
-    if j.changed.len() > 0 {
+    if j.trial is .Some(t) { if !busy { trial(mut v, s, j, t, w, p) } }
+    if j.stage is .Held && !j.sent {
+        v.row("held", ui.Box { w: .Fixed(w), gap: 8.0, pad: ui.Insets { top: 6.0 } }) { mut v =>
+            button(mut v, "again", "try again", "Try again: ${j.words}", .Loud, .Again(j.id), p)
+            button(mut v, "discard", "discard", "Discard: ${j.words}", .Plain, .Discard(j.id), p)
+            v.space()
+            button(mut v, "write", if w < 330.0 { "write it" } else { "write it anyway" }, "Write it anyway: ${j.words}", .Quiet, .Write(j.id), p)
+        }
+    }
+    if j.asks.len() > 0 && !busy { if j.replied { replies(mut v, j, w, p) } else { asks(mut v, j, w, p) } }
+    if j.changed.len() > 0 && !j.swift {
         let names = ""
         for id in j.changed {
             if names.len() > 0 { names.push(", ") }
             names.push(s.where_is(id))
         }
-        para(mut v, "changed", "changed: $names", w, 12.0, TEXT, p.faint)
+        para(mut v, "changed", "changed: $names", w, 12.0, TEXT, p.dim)
     }
 }
 
-/// What Claude asks back: a drop for each option, full when it is picked.
-fn asks(mut v: ui.View<Msg>, j: Job, w: f32, p: Look) {
-    v.col("asks", ui.Box { w: .Fixed(w), gap: 2.0, pad: ui.Insets { top: 4.0, bottom: 6.0 } }) { mut v =>
+/// What you answered.
+priv fn replies(mut v: ui.View<Msg>, j: Job, w: f32, p: Look) {
+    v.col("replies", ui.Box { w: .Fixed(w), gap: 2.0, pad: ui.Insets { top: 4.0, bottom: 6.0 } }) { mut v =>
         for q in 0..j.asks.len() {
             let a: view Choice = j.asks[q]
-            v.col_ix(q, ui.Box { w: .Fixed(w), pad: ui.Insets { top: 6.0 } }) { mut v =>
-                para(mut v, "q", a.question, w, 12.5, BOLD, p.text)
-                for o in 0..a.options.len() {
-                    let on = a.picked[o]
-                    let lines = wrap(a.options[o], std.num.max((w - 30.0) / (12.5 * EM), 8.0).to_u64()).len()
-                    v.stack("o$o", ui.Box { w: .Fixed(w), h: .Fixed(8.0 + 20.0 * lines.to_f32()) }) { mut v =>
-                        let near = !j.replied && v.is_hovered(v.scope_id().child("b"))
-                        if !j.replied { hit(mut v, "${a.options[o]}, ${a.question}", ui.Style { bg: .Some(if near { p.wash } else { ui.Color.clear() }) }, on, .Pick(j.id, q, o)) }
-                        v.row("f", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets { left: 2.0, top: 4.0 } }) { mut v =>
-                            v.decorative()
-                            v.stack("i", ui.Box { w: .Fixed(18.0), h: .Fixed(20.0) }) { mut v => drop(mut v, if on { 3 } else if near { 5 } else { 1 }, Drop { shape: .Drop, lit: on, near, dots: 5.6, pitch: 1.1, w: 18.0, h: 20.0 }, p) }
-                            para(mut v, "t", a.options[o], w - 30.0, 12.5, TEXT, if on || near { p.text } else if j.replied { p.faint } else { p.body })
-                        }
-                    }
+            let mine = [a.options[k].clone() for k in 0..a.options.len() if a.picked[k]]
+            v.col_ix(q, ui.Box { w: .Fixed(w) }) { mut v =>
+                para(mut v, "q", a.question, w, 12.0, TEXT, p.dim)
+                para(mut v, "a", if mine.len() > 0 { std.text.join(mine, ", ") } else { "no answer" }, w, 12.5, TEXT, if mine.len() > 0 { p.text } else { p.dim })
+            }
+        }
+    }
+}
+
+/// What Claude asks back, one question at a time: a button for each option, with a drop that fills when it is picked.
+priv fn asks(mut v: ui.View<Msg>, j: Job, w: f32, p: Look) {
+    let q = std.num.min(j.turn, j.asks.len() - 1)
+    let a: view Choice = j.asks[q]
+    v.col("asks", ui.Box { w: .Fixed(w), gap: 6.0, pad: ui.Insets { top: 4.0, bottom: 6.0 } }) { mut v =>
+        if j.asks.len() > 1 { word(mut v, "of", "question ${q + 1} of ${j.asks.len()}", 12.0, TEXT, p.dim) }
+        para(mut v, "q$q", a.question, w, 13.0, BOLD, p.text)
+        for o in 0..a.options.len() {
+            let on = a.picked[o]
+            let lines = wrap(a.options[o], std.num.max((w - 46.0) / (12.5 * EM), 8.0).to_u64()).len()
+            v.stack("o$q-$o", ui.Box { w: .Fixed(w), h: .Fixed(12.0 + 20.0 * lines.to_f32()) }) { mut v =>
+                let near = v.is_hovered(v.scope_id().child("b"))
+                hit(mut v, "${a.options[o]}, ${a.question}", ui.Style { bg: .Some(if near || on { p.wash } else { ui.Color.clear() }), border_w: 1.0, border: .Some(if on { p.red } else { p.edge }), hover_border: .Some(if on { p.red } else { p.dim }) }, on, .Pick(j.id, q, o))
+                v.row("f", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets { left: 9.0, top: 6.0 } }) { mut v =>
+                    v.decorative()
+                    v.stack("i", ui.Box { w: .Fixed(18.0), h: .Fixed(20.0) }) { mut v => drop(mut v, if on { 3 } else { 5 }, Drop { shape: .Drop, lit: on, near: true, dots: 6.4, pitch: 1.1, w: 18.0, h: 20.0 }, p) }
+                    para(mut v, "t", a.options[o], w - 46.0, 12.5, TEXT, if on || near { p.text } else { p.body })
                 }
             }
         }
-        if !j.replied && (j.asks.len() > 1 || j.asks[0].many) {
-            v.row("go", ui.Box { w: .Fixed(w), pad: ui.Insets { top: 8.0 } }) { mut v =>
-                if j.any_picked() { action(mut v, "send", "go on", 84.0, .Reply(j.id), p) } else { word(mut v, "none", if j.asks[0].many && j.asks.len() == 1 { "pick one or more" } else { "pick your answers" }, 12.0, TEXT, p.faint) }
-            }
+        if j.asks.len() == 1 && !a.many { return }
+        v.row("go", ui.Box { w: .Fixed(w), align: .Center, gap: 8.0, pad: ui.Insets { top: 4.0 } }) { mut v =>
+            if q > 0 { button(mut v, "back", "back", "The question before", .Plain, .Turn(j.id, q - 1), p) }
+            if q + 1 < j.asks.len() { button(mut v, "next", "next", "The next question", .Plain, .Turn(j.id, q + 1), p) }
+            v.space()
+            if j.any_picked() { button(mut v, "send", "send answers", "Send the answers", .Loud, .Reply(j.id), p) } else { word(mut v, "none", if a.many { "pick one or more" } else { "pick an answer" }, 12.0, TEXT, p.dim) }
         }
     }
 }
@@ -378,18 +505,46 @@ fn settle(mut v: ui.View<Msg>, s: State, i: u64, w: f32, p: Look) {
     if !s.able { return }
     let n: view marrow.Note = s.lib.notes[i]
     let job = s.job_of(n.id)
-    let mine = !(n.advice is .Gone) && !s.busy(n.id)
-    if job is .None && !mine { return }
-    v.col("settle", ui.Box { w: .Fixed(w), gap: 8.0, pad: ui.Insets { top: 12.0 } }) { mut v =>
-        if mine && (n.advice is .Fix | .Review || !(n.kind is .Index)) {
-            v.row("acts", ui.Box { w: .Fixed(w), gap: 8.0 }) { mut v =>
-                if n.advice is .Fix | .Review { action(mut v, "go", "resolve", 96.0, .Resolve(i), p) }
-                if n.advice is .Review { action(mut v, "keep", "keep", 72.0, .Keep(i), p) }
-                if !(n.kind is .Index) { action(mut v, "delete", "delete", 84.0, .Delete(i), p) }
+    let gone = n.advice is .Gone
+    let busy = s.busy(n.id)
+    if job is .None && gone { return }
+    v.col("settle", ui.Box { w: .Fixed(w), gap: 8.0, pad: ui.Insets { top: 14.0 } }) { mut v =>
+        if job is .Some(j) {
+            let job: view Job = s.jobs[j]
+            // A deleted note says so itself. All that is left is the way back.
+            if gone && job.swift && job.changed.len() > 0 { button(mut v, "undo", "undo delete", "Undo: ${job.words}", .Plain, .Undo(job.id), p); return }
+            // What it brought comes first, and what else you can do after it.
+            let first = job.asking() || job.finished() && job.changed.len() > 0
+            if job.yours() { para(mut v, "yours", "Claude couldn't decide. You choose:", w, 14.0, BOLD, p.text); acts(mut v, s, i, false, w, p) }
+            else if !first && !busy && !gone && !(job.stage is .Held) { acts(mut v, s, i, true, w, p) }
+            v.col("how", ui.Box { w: .Fixed(w) }) { mut v =>
+                if job.yours() { prose(mut v, "answer", strips(job.answer, [], w, 12.5), 12, w, 12.5, p.body, p) } else { report(mut v, s, job, 12, w, p) }
             }
-        }
-        if job is .Some(j) { v.col("how", ui.Box { w: .Fixed(w) }) { mut v => report(mut v, s, s.jobs[j], 12, w, p) } }
+            if first && !gone { acts(mut v, s, i, false, w, p) }
+            if busy && !job.swift && !(n.kind is .Index) { para(mut v, "wait", "The other buttons come back when Claude is done.", w, 12.0, TEXT, p.dim) }
+        } else { acts(mut v, s, i, true, w, p) }
     }
+}
+
+/// The buttons on a note. The one marrow suggests is red, unless Claude just tried it.
+priv fn acts(mut v: ui.View<Msg>, s: State, i: u64, fresh: bool, w: f32, p: Look) {
+    let n: view marrow.Note = s.lib.notes[i]
+    let index = n.kind is .Index
+    let care = n.advice is .Fix | .Review
+    if index && !care { return }
+    let tight = w < 330.0
+    v.row("acts", ui.Box { w: .Fixed(w), gap: 8.0 }) { mut v =>
+        if !n.named && !index {
+            button(mut v, "enlist", if tight { "add it" } else { "add to MEMORY.md" }, "Add to MEMORY.md: ${n.title}", .Loud, .Enlist(i), p)
+            if fresh { button(mut v, "go", if tight { "ask" } else { "ask Claude" }, "Ask Claude: ${n.title}", .Plain, .Resolve(i), p) }
+        } else if care {
+            let keep = s.keepable(i)
+            if fresh { button(mut v, "go", if tight { "fix" } else if n.advice is .Fix { "let Claude fix it" } else { "let Claude check" }, "Let Claude look: ${n.title}", .Loud, .Resolve(i), p) }
+            if keep { button(mut v, "keep", "keep", "Keep: ${n.title}", .Plain, .Keep(i), p) }
+        }
+        if !index { v.space(); button(mut v, "delete", "delete", "Delete: ${n.title}", if fresh { .Quiet } else { .Plain }, .Delete(i), p) }
+    }
+    if care && s.keepable(i) { para(mut v, "keeps", "keep leaves it alone for 90 days.", w, 12.0, TEXT, p.dim) }
 }
 
 /// The box to ask in, and under it what was asked, newest first.
@@ -400,19 +555,21 @@ fn dock(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
     v.col("dock", ui.Box { style: st, w: .Fixed(w), h: .Fixed(s.dock_height(v.height())) }) { mut v =>
         hline(mut v, "rule", p.line)
         v.stack("ask", ui.Box { w: .Fixed(w), h: .Fixed(ASK - 1.0), pad: ui.Insets { top: 9.0 } }) { mut v =>
-            let side: f32 = if s.jobs.len() > 0 { 44.0 } else { 0.0 }
+            let fold = if open { "hide" } else { "last answer" }
+            let side: f32 = if s.jobs.len() > 0 { cells(fold).to_f32() * 12.0 * EM + 4.0 } else { 0.0 }
             let st = v.style(ui.Style {
                 font: ui.Font.sized(12.5, TEXT), color: .Some(if s.draft.len() > 0 { p.text } else { p.dim }), caret_ink: .Some(p.red), corners: .Sharp
                 pad: ui.Insets { left: 34.0, right: 10.0, top: 6.0, bottom: 6.0 }, bg: .Some(p.wash), border_w: 1.0
-                border: .Some(if s.draft.len() > 0 { p.red } else { p.edge }), hover_border: .Some(p.dim), pressed_border: .Some(p.wash)
+                border: .Some(if s.draft.len() > 0 { p.red } else { p.edge }), hover_border: .Some(p.dim), pressed_border: .Some(p.red)
             })
-            let label = if w < 480.0 { "ask Claude" } else { "ask Claude: show, check or fix notes  ⌘K" }
+            let label = if s.jobs.any({ j => j.busy() && j.note is .None }) { "ask another, it runs next" } else if w < 480.0 { "ask Claude" } else { "ask Claude: show, check or fix notes  ⌘K" }
             v.field("q", label, s.draft, ui.FieldSpec { w: .Fixed(w - side - (if side > 0.0 { 10.0 } else { 0.0 })), h: .Fixed(32.0), style: st }) { move t => .Draft(move t) }
             v.on_key(.Enter, ui.Mods {}, .Send)
             v.row("i", ui.Box { w: .Hug, h: .Fixed(32.0), align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => v.decorative(); icon(mut v, "l", .Voice, 15.0, if s.draft.len() > 0 || s.working() { .Wet } else { .Near }, p) }
-            if side > 0.0 { v.row("end", ui.Box { h: .Fixed(32.0), align: .Center, justify: .End }) { mut v => press(mut v, "fold", if open { "hide" } else { "show" }, if open { "Hide the answers" } else { "Show the answers" }, .Talk, p) } }
+            if side > 0.0 { v.row("end", ui.Box { h: .Fixed(32.0), align: .Center, justify: .End }) { mut v => press(mut v, "fold", fold, if open { "Hide the answers" } else { "Show the answers" }, .Talk, p) } }
         }
         if open {
+            v.stack("sheet", ui.Box { h: .Fill }) { mut v =>
             v.scroll("talk", ui.Box { h: .Fill }) { mut v =>
                 for k in 0..std.num.min(s.jobs.len(), 30) {
                     let j: view Job = s.jobs[s.jobs.len() - 1 - k]
@@ -421,6 +578,9 @@ fn dock(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
                         report(mut v, s, j, 60, w - 12.0, p)
                     }
                 }
+                v.spacer("end", .Fill, .Fixed(FADE * 0.5))
+            }
+            sink(mut v, FADE * 0.5, p)
             }
         }
     }

@@ -130,6 +130,9 @@ fn welcome(mut v: ui.View<Msg>, s: State, f: u64, full: f32, tall: f32, p: Look)
         v.stack("scene", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: gone }) }) { mut v =>
             v.decorative()
             v.stack("soak", ui.Box { h: .Hug, style: v.style(ui.Style { opacity: ease(now.to_f32() / 60.0) }) }) { mut v => stain(mut v, SIDE, 240.0, now, p) }
+            promise(mut v, s, now, deep + VEIN, full, p)
+            // The name is there from the start, dry, until the blood fills it.
+            if now < WELLED { v.stack("ghost", ui.Box { h: .Hug, style: v.style(ui.Style { opacity: 0.16 * ease(now.to_f32() / 8.0) }) }) { mut v => at(mut v, "name", x, y, w, size * 1.2) { mut v => lockup(mut v, size, p) } } }
             // The drop falls to where the name's own drop is.
             let (dx, dy) = (x + size * 0.27, y + size * 0.66)
             if now < LANDS {
@@ -157,7 +160,6 @@ fn welcome(mut v: ui.View<Msg>, s: State, f: u64, full: f32, tall: f32, p: Look)
             // The vein under it is the reading of the logs.
             let work = Job { id: 0, words: "", stage: .Working, tick: now, flow: s.filled }
             at(mut v, "vein", x, deep, w, VEIN) { mut v => filling(mut v, work, s.still, late, w, p) }
-            promise(mut v, s, late, deep + VEIN, full, p)
         }
     }
 }
@@ -172,20 +174,23 @@ priv fn filling(mut v: ui.View<Msg>, j: Job, still: bool, late: u64, w: f32, p: 
 }
 
 /// What marrow is for, and what it is doing.
-priv fn promise(mut v: ui.View<Msg>, s: State, late: u64, y: f32, full: f32, p: Look) {
+priv fn promise(mut v: ui.View<Msg>, s: State, now: u64, y: f32, full: f32, p: Look) {
     v.col("words", ui.Box { w: .Fixed(full), gap: 10.0, pad: ui.Insets { top: y + 22.0 } }) { mut v =>
         let small = full < 480.0
-        v.row("a", ui.Box { w: .Fixed(full), h: .Fixed(24.0), align: .Center, justify: .Center, gap: 8.0, style: v.style(ui.Style { opacity: risen(late, 6) }) }) { mut v =>
-            word(mut v, "t", if small { "what Claude knows, and if it" } else { "what Claude remembers, and whether it" }, if small { 12.0 } else { 13.0 }, TEXT, p.text)
-            v.row("s", ui.Box { w: .Hug, style: v.style(ui.Style { opacity: risen(late, 16) }) }) { mut v => stamp(mut v, "s", "uses it", 12.0, p) }
+        v.row("a", ui.Box { w: .Fixed(full), h: .Fixed(28.0), align: .Center, justify: .Center, gap: 9.0, style: v.style(ui.Style { opacity: risen(now, LANDS) }) }) { mut v =>
+            word(mut v, "t", if small { "what Claude knows, and if it" } else { "what Claude remembers, and whether it" }, if small { 12.0 } else if full < 720.0 { 13.0 } else { 18.0 }, TEXT, p.text)
+            v.row("s", ui.Box { w: .Hug, style: v.style(ui.Style { opacity: risen(now, WELLED) }) }) { mut v => stamp(mut v, "s", "uses it", if full < 720.0 { 12.0 } else { 15.0 }, p.stamp, p) }
         }
-        v.row("b", ui.Box { w: .Fixed(full), h: .Fixed(20.0), align: .Center, justify: .Center, style: v.style(ui.Style { opacity: risen(late, 24) }) }) { mut v => word(mut v, "t", s.greeting(), 12.0, TEXT, p.dim) }
+        v.row("b", ui.Box { w: .Fixed(full), h: .Fixed(20.0), align: .Center, justify: .Center, style: v.style(ui.Style { opacity: ease((now + 6).to_f32() / 12.0) }) }) { mut v => word(mut v, "t", s.greeting(), 12.0, TEXT, p.dim) }
     }
 }
 
 /// What marrow is doing behind the welcome.
 fn State.greeting(s: State) -> str {
-    if s.ready { return marrow.count(s.count(.All), "note", "") }
+    if s.ready {
+        let care = s.count(.Care)
+        return "${marrow.count(s.count(.All), "note", "")}${if care == 0 { "" } else if care == 1 { ", 1 needs care" } else { ", $care need care" }}"
+    }
     if s.reading.logs == 0 { return "looking for Claude Code's logs" }
     "reading log ${s.reading.log} of ${s.reading.logs}"
 }

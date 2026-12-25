@@ -180,6 +180,25 @@ fn delete_note(at: Places, id: str, order: u64) -> Back needs { std.sys.Fs } fai
     bring_back(at, work, "${at.home}/.marrow/undo/$order", [folder.clone()])
 }
 
+/// Adds a line for the note `id` to the index beside it.
+fn list_note(at: Places, id: str, order: u64) -> Back needs { std.sys.Fs } fails { std.sys.IoError } {
+    let cut = std.text.find(id, "/memory/") ?? return Back {}
+    let (folder, file) = (id[0..cut].clone(), id[cut + 8..id.len()].clone())
+    let work = "${at.home}/.marrow/work/$order"
+    defer { std.sys.Fs.remove_tree(work) ?? () }
+    lay_out(at, work, [folder.clone()])?
+    let n = marrow.note(0, folder, file, std.sys.Fs.read_text("$work/new/$id") ?? "", 0)
+    let index = "$work/new/$folder/memory/MEMORY.md"
+    let was = std.sys.Fs.read_text(index) ?? ""
+    if !was.contains(file) { write_note(index, marrow.list_in(was, n.title, file, n.about))? }
+    bring_back(at, work, "${at.home}/.marrow/undo/$order", [folder.clone()])
+}
+
+fn added(b: Back) -> Vec<marrow.Said> {
+    if b.words().len() > 0 { return [.Unwritten(b.words()), .End { ok: true, words: "" }] }
+    [.Changed(b.changed.clone()), .Text(if b.changed.len() == 0 { "MEMORY.md already lists it." } else { "Added a line to MEMORY.md." }), .End { ok: true, words: "" }]
+}
+
 priv fn lists_only(line: str, file: str) -> bool {
     let all = marrow.links(line)
     all.len() > 0 && !all.any { l => l.0 != file }
@@ -422,7 +441,7 @@ pub fn crew(at: Places, mail: u64, quick: bool) needs { std.sys.Fs, std.sys.Proc
 /// It ends when the window closes, after what was still asked of it.
 pub fn amend(at: Places, mail: u64) needs { std.sys.Fs, std.sys.Clock } {
     loop {
-        let got = std.hot.try_with_box_mut<Mail, (Vec<u64>, Vec<u64>, bool, Vec<(u64, str)>)>(mail, |mut m: Mail| (std.mem.replace<Vec<u64>>(mut m.out.undos, []), std.mem.replace<Vec<u64>>(mut m.out.writes, []), m.stop, std.mem.replace<Vec<(u64, str)>>(mut m.out.deletes, []))) ?? ([], [], false, [])
+        let got = std.hot.try_with_box_mut<Mail, (Vec<u64>, Vec<u64>, bool, Vec<(u64, str)>, Vec<(u64, str)>, Vec<u64>)>(mail, |mut m: Mail| (std.mem.replace<Vec<u64>>(mut m.out.undos, []), std.mem.replace<Vec<u64>>(mut m.out.writes, []), m.stop, std.mem.replace<Vec<(u64, str)>>(mut m.out.deletes, []), std.mem.replace<Vec<(u64, str)>>(mut m.out.lists, []), std.mem.replace<Vec<u64>>(mut m.out.drops, []))) ?? ([], [], false, [], [], [])
         for id in got.0 {
             let left: Option<u64> = try { .Some(take_back(at, "${at.home}/.marrow/undo/$id")?) } catch { std.sys.IoError { .. } => .None }
             let words = if left is .Some(n) { if n == 0 { "Undone." } else { "Undone, but for ${marrow.count(n, "note", "")} that changed again since." } } else { "The undo didn't work. The old text is in ~/.marrow/undo/$id." }
@@ -437,7 +456,12 @@ pub fn amend(at: Places, mail: u64) needs { std.sys.Fs, std.sys.Clock } {
             let news: Vec<marrow.Said> = try { deleted(delete_note(at, d.1, d.0)?) } catch { std.sys.IoError { path, .. } => [marrow.Said.End { ok: false, words: "Nothing was deleted: marrow couldn't use $path." }] }
             let _ = tell(mail, d.0, news)
         }
-        if got.0.len() + got.1.len() + got.3.len() > 0 { continue }
+        for d in got.4 {
+            let news: Vec<marrow.Said> = try { added(list_note(at, d.1, d.0)?) } catch { std.sys.IoError { path, .. } => [marrow.Said.End { ok: false, words: "Nothing was added: marrow couldn't use $path." }] }
+            let _ = tell(mail, d.0, news)
+        }
+        for id in got.5 { std.sys.Fs.remove_tree("${at.home}/.marrow/held/$id") ?? () }
+        if got.0.len() + got.1.len() + got.3.len() + got.4.len() > 0 { continue }
         if got.2 { return }
         std.sys.Clock.sleep(std.time.millis(100))
     }

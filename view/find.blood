@@ -67,11 +67,13 @@ fn State.sift(mut s: State) {
 /// Whether the search leaves note `i`.
 priv fn State.said(s: State, i: u64) -> bool { s.found.len() == 0 || s.found[i] > 0 }
 
-/// How many turns the list takes: one, or one for each grade of answer.
-fn State.ranks(s: State) -> u64 { if s.found.len() == 0 { 1 } else { 3 } }
+/// How many turns the list takes: one for each grade of answer, or for what to fix and what to check.
+fn State.ranks(s: State) -> u64 { if s.found.len() > 0 { 3 } else if s.tab is .Care { 2 } else { 1 } }
 
 /// Whether note `i` is drawn on turn `k`: the best answers come first.
-fn State.ranked(s: State, i: u64, k: u64) -> bool { s.found.len() == 0 || s.found[i].to_u64() + k == 3 }
+fn State.ranked(s: State, i: u64, k: u64) -> bool {
+    if s.found.len() > 0 { s.found[i].to_u64() + k == 3 } else if s.tab is .Care { (s.lib.notes[i].advice is .Fix) == (k == 0) } else { true }
+}
 
 /// Whether note `i` passes the search and the kind.
 fn State.passes(s: State, i: u64) -> bool {
@@ -87,7 +89,7 @@ fn State.lists(s: State, t: Tab, i: u64) -> bool {
 }
 
 /// Whether note `i` belongs under tab `t`, whatever the project, the search and the kind.
-priv fn State.fits(s: State, t: Tab, i: u64) -> bool {
+fn State.fits(s: State, t: Tab, i: u64) -> bool {
     if t is .Care { if s.only is .Some(a) { return s.lib.notes[i].advice == a } }
     let via = s.via ?? return t.has(s.lib.notes[i])
     if !(t is .Used) { return t.has(s.lib.notes[i]) }
@@ -132,7 +134,11 @@ fn snippet(n: marrow.Note, terms: Vec<str>, room: u64) -> str {
             let gap = std.text.find_from(text, " ", from) ?? at
             if gap < at { from = gap + 1 }
         }
-        return clip(text[from..text.len()].clone(), room)
+        let cut = clip(text[from..text.len()].clone(), room)
+        // End on a whole word too.
+        if !cut.ends_with("…") { return cut }
+        let end = std.text.rfind(cut, " ") ?? return cut
+        return if end + from > hit.spots[0].1 { "${cut[0..end].clone()} …" } else { cut }
     }
     ""
 }
@@ -146,7 +152,7 @@ fn search(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
         let st = v.style(ui.Style {
             font: ui.Font.sized(12.5, TEXT), color: .Some(if busy { p.text } else { p.dim }), caret_ink: .Some(p.red), corners: .Sharp
             pad: ui.Insets { left: 32.0, right: 10.0, top: 6.0, bottom: 6.0 }, bg: .Some(p.wash), border_w: 1.0
-            border: .Some(if busy { p.red } else { p.edge }), hover_border: .Some(p.dim), pressed_border: .Some(p.wash)
+            border: .Some(if busy { p.red } else { p.edge }), hover_border: .Some(p.dim), pressed_border: .Some(p.red)
         })
         let label = if s.bar > 0.0 { "search notes  ⌘F" } else { "search notes" }
         v.field("q", label, s.find, ui.FieldSpec { w: .Fixed(if busy { w - out - 2.0 } else { w }), h: .Fixed(h), style: st }) { move t => .Find(move t) }
@@ -164,6 +170,29 @@ fn search(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
 /// The height of a row of filters.
 fn filters(w: f32) -> f32 { if w < 480.0 { 44.0 } else { 38.0 } }
 
+/// The names of the kinds with their icons and gaps, then their counts, in points.
+priv const KINDS: f32 = 266.0 + 5.0 * 24.0 + 4.0 * 12.0
+priv const LEGEND: f32 = 250.0
+
+/// Whether the key to the drops fits beside the kinds.
+fn State.legend(s: State, w: f32) -> bool {
+    if s.page is .Flow { return false }
+    let counts: f32 = 0.0
+    for k in [marrow.Kind.User, .Feedback, .Project, .Reference, .Index] { counts += cells("[${s.of_kind(k)}]").to_f32() * 12.0 * EM + 5.0 }
+    KINDS + counts + LEGEND <= w
+}
+
+/// What the drops of the list say.
+priv fn legend(mut v: ui.View<Msg>, p: Look) {
+    v.row("legend", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 5.0 }) { mut v =>
+        v.decorative()
+        for k in 0..3u64 { v.stack("d$k", ui.Box { w: .Fixed(if k == 0 { 12.0 } else { 16.0 }), h: .Fixed(20.0) }) { mut v => drop(mut v, 1, Drop { shape: .Drop, lit: k > 0, near: false, dots: if k == 0 { 4.4 } else if k == 1 { 5.0 } else { 8.0 }, pitch: 1.1, w: if k == 0 { 12.0 } else { 16.0 }, h: 20.0 }, p) }; if k == 0 { word(mut v, "none", "not used", 12.0, TEXT, p.faint); v.spacer("a", .Fixed(4.0), .Fixed(1.0)) } }
+        word(mut v, "more", "more uses", 12.0, TEXT, p.faint)
+        v.spacer("b", .Fixed(4.0), .Fixed(1.0))
+        saved(mut v, p)
+    }
+}
+
 /// The kinds of note. Each is a filter, and the key to the shapes.
 fn kinds(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
     let tight = w < 480.0
@@ -179,13 +208,15 @@ fn kinds(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
         full += cells(tails[i]).to_f32() * size * EM + 5.0
     }
     // The counts give way first when the row is short.
-    let counts = bare + full + 10.0 * shown.to_f32() <= w
-    let gap = std.num.clamp((w - bare - (if counts { full } else { 0.0 })) / (shown - 1).to_f32(), 2.0, 18.0)
+    let counts = bare + full + 4.0 * (shown - 1).to_f32() <= w
+    let key = s.legend(w)
+    let gap = std.num.clamp((w - bare - (if counts { full } else { 0.0 }) - (if key { LEGEND } else { 0.0 })) / (shown - 1).to_f32(), 2.0, 18.0)
     let st = s.come(mut v, FILTERS + 3)
     v.row("kinds", ui.Box { style: st, w: .Fixed(w), h: .Fixed(filters(w)), align: .Center, gap }) { mut v =>
         for i in 0..shown {
             let k = all[i].0
             let here = s.kind == .Some(k)
+            let none = tails[i] == "[0]"
             let tail = if here { "×" } else if counts { tails[i].clone() } else { "" }
             let tw = cells(names[i]).to_f32() * size * EM + 24.0 + (if counts { cells(tails[i]).to_f32() * size * EM + 5.0 } else if here { 11.0 } else { 0.0 })
             v.stack(all[i].1, ui.Box { w: .Fixed(tw), h: .Fill }) { mut v =>
@@ -193,14 +224,14 @@ fn kinds(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
                 hit(mut v, if here { "Show every kind" } else { "Show only: ${all[i].1}" }, ui.Style { bg: .Some(ui.Color.clear()) }, here, .Kind(if here { .None } else { .Some(k) }))
                 v.row("f", ui.Box { h: .Fill, align: .Center, gap: 3.0 }) { mut v =>
                     v.decorative()
-                    let lit = here || near || s.kind is .None
                     v.stack("i", ui.Box { w: .Fixed(17.0), h: .Fixed(18.0) }) { mut v => icon(mut v, "k", shape_of(k), 16.0, if here || s.kind is .None { .Wet } else if near { .Near } else { .Dry }, p) }
-                    word(mut v, "t", names[i], size, TEXT, if here { p.red } else if near { p.text } else { p.dim })
+                    word(mut v, "t", names[i], size, TEXT, if here { p.red } else if near { p.text } else if none { p.faint } else { p.dim })
                     if tail.len() > 0 { word(mut v, "k", tail, size, if here { BOLD } else { TEXT }, if here { p.red } else { p.faint }) }
                 }
-                under(mut v, tw, here, near, s, p)
+                if here || !none { under(mut v, tw, here, near, s, p) }
             }
         }
+        if key { v.space(); legend(mut v, p) }
     }
 }
 
@@ -209,7 +240,7 @@ fn under(mut v: ui.View<Msg>, w: f32, here: bool, near: bool, s: State, p: Look)
     v.col("under", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { bottom: 6.0 } }) { mut v =>
         v.decorative()
         if here { brush(mut v, "u", w, s.drawn(), p) } else {
-            v.col("u", ui.Box { w: .Fixed(w), h: .Fixed(5.0), pad: ui.Insets { top: 2.0 } }) { mut v => hline(mut v, "l", if near { p.dim } else { p.line }) }
+            v.col("u", ui.Box { w: .Fixed(w), h: .Fixed(5.0), pad: ui.Insets { top: 2.0 } }) { mut v => hline(mut v, "l", if near { p.dim } else { p.edge }) }
         }
     }
 }

@@ -23,7 +23,7 @@ const FATES: [Fate; 4] = [Fate.Opened, Fate.Added, Fate.Unread, Fate.Gone]
 fn Fate.word(f: Fate, tight: bool) -> str {
     match f {
         .Opened => if tight { "Claude read" } else { "opened by Claude" }
-        .Added => if tight { "auto-added" } else { "added for Claude" }
+        .Added => if tight { "auto-added" } else { "added to messages" }
         .Unread => "never read"
         .Gone => "gone"
     }
@@ -72,6 +72,8 @@ fn State.flow(s: State) -> Flow {
     let whole = s.project == 0 && here > LANES
     let f = Flow { lanes: [], more: 0, loads: 0, beat: 0.0, shown: [0, 0, 0, 0], times: [0, 0, 0, 0], ever: [false, false, false, false], whole, both: 0 }
     let last: Option<u64> = .None
+    // Notes nobody has read yet at this moment of the replay.
+    let idle: u64 = 0
     for i in 0..s.lib.notes.len() {
         let n: view marrow.Note = s.lib.notes[i]
         if s.project != 0 && n.project + 1 != s.project { continue }
@@ -94,9 +96,10 @@ fn State.flow(s: State) -> Flow {
         // In the replay a note is gone from the day it went.
         if gone { ever[3] = true; if went(n) <= clock { times[3] = 1 } }
         if times[0] > 0 && times[1] > 0 { f.both += 1 }
+        if s.replay is .Some(_) && times[0] + times[1] + times[3] == 0 { idle += 1 }
         if n.uses() == 0 && !gone { ever[2] = true }
         let notes: [u64; 4] = [0, 0, 0, 0]
-        for k in 0..4u64 { if ever[k] { notes[k] = 1; f.ever[k] = true; f.times[k] += times[k]; if times[k] > 0 || k == 2 { f.shown[k] += 1 } } }
+        for k in 0..4u64 { if ever[k] { notes[k] = 1; f.ever[k] = true; f.times[k] += times[k]; if times[k] > 0 || (k == 2 && s.replay is .None) { f.shown[k] += 1 } } }
         if whole && last == .Some(n.project) {
             let at = f.lanes.len() - 1
             f.lanes[at].uses += n.uses()
@@ -107,6 +110,7 @@ fn State.flow(s: State) -> Flow {
         let (name, msg, note) = if whole { (s.lib.projects[n.project].name.clone(), Msg.Project(n.project + 1), Option<u64>.None) } else { (n.title.clone(), Msg.Open(i), Option<u64>.Some(i)) }
         f.lanes.push(Lane { name, msg, kind: n.kind, project: n.project, note, listed: whole || n.listed, uses: n.uses(), times, notes, ever })
     }
+    if s.replay is .Some(_) { f.shown[2] = idle }
     f.lanes.sort_by({ (a: Lane, b: Lane) -> Ordering => heft(b).cmp(heft(a)) })
     let most = if whole { PROJECTS } else { LANES }
     f.fit(most)
@@ -398,6 +402,10 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
         let grown = if s.still || s.tick >= BLOOM { w } else { left + (end - left + 1.0) * ease(s.tick.to_f32() / BLOOM.to_f32()) }
         // Pulses set off so that they reach the index on the beat.
         let arrive = (JOURNEY.to_f32() * (gx - left) / (end - left)).to_u64()
+        // The vessel you point at or have open stands out: the others go pale and still.
+        let focus: Option<u64> = .None
+        for i in 0..n { if f.lanes[i].note is .Some(_) && f.lanes[i].note == s.open { focus = .Some(i) } }
+        for i in 0..n { if v.is_hovered(v.scope_id().child("n${i}").child("in").child("b")) { focus = .Some(i) } }
         for i in 0..n {
             let l: view Lane = f.lanes[i]
             let y = top + (i.to_f32() + 0.5) * step
@@ -415,17 +423,22 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
             // A note the index doesn't name, and Claude never found, stops short of the heart.
             let into = Run { x0: left, y0: y, x1: if l.blocked() { gx - big * HEART_WIDE - 24.0 } else { gx - door }, y1: yg }
             let thick = std.num.min(thickness(l.uses), std.num.max(slot * 0.6, 2.2))
+            let pale = focus is .Some(_) && focus != .Some(i)
+            v.stack("l${i}", ui.Box { w: .Fixed(w), h: .Fixed(h), style: if pale { v.style(ui.Style { opacity: 0.2 }) } else { ui.StyleId.none() } }) { mut v =>
+            v.decorative()
             vessel(mut v, "a${i}", w, h, into, thick, blood, grown, p)
             if l.blocked() && grown > into.x1 {
                 let since = if alive && s.tick >= BLOOM { (s.tick - BLOOM) % (BEAT * 3) } else { BEAT * 3 }
                 drip(mut v, "y${i}", into, since, p)
                 let struck = since >= 88 && since < 104
-                at(mut v, "x${i}", into.x1 + 4.0, yg - 8.0, 14.0, 16.0) { mut v => v.decorative(); word(mut v, "t", "×", 13.0, BOLD, if struck { p.text } else { p.red }) }
+                at(mut v, "x${i}", into.x1 + 4.0, yg - 8.0, 14.0, 16.0) { mut v => v.decorative(); word(mut v, "t", "×", 13.0, BOLD, if struck { p.text } else { p.amber }) }
             }
             let outs: [Run; 4] = [into, into, into, into]
             let fines: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
             for k in 0..4u64 {
                 if !l.ever[k] { continue }
+                // It isn't gone yet.
+                if k == 3 && l.times[3] == 0 { seat[k] += 1; continue }
                 let gap = std.num.min(7.0, room * 0.7 / full[k].to_f32())
                 let ye = fy[k] + (seat[k].to_f32() + 0.5 - full[k].to_f32() * 0.5) * gap
                 let fine = std.num.min(thickness(l.times[k]) * 0.8, gap * 0.5)
@@ -464,7 +477,7 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
                     at(mut v, "d${drops}", x - BEAD * 0.5, dy - BEAD * 0.5, BEAD, BEAD) { mut v => bead(mut v, shape_of(r.1), p) }
                 }
             }
-            if alive && now > 0 && !dead {
+            if alive && now > 0 && !dead && !pale {
                 let gap = pace(std.num.max(l.uses * 15 / most, 1))
                 // A few frames between neighbours, so a beat rolls down the page.
                 let t = s.tick + arrive + gap * 8 - (i * 3) % BEAT
@@ -478,23 +491,26 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
                     pulse(mut v, "t${i}-$m", w, h, outs[k], fines[k], x, p)
                 }
             }
-            let ink = if near || chosen || hot { p.text } else if l.ever[3] && !f.whole { p.faint } else if !l.listed { p.red } else if l.uses == 0 { p.dim } else { p.body }
+            }
+            let ink = if near || chosen || hot { p.text } else if l.ever[3] && !f.whole { p.faint } else if !l.listed { p.amber } else if pale { p.dim } else if l.uses == 0 { p.dim } else { p.body }
             let st = s.come(mut v, ROWS + std.num.min(i, 12) * 2)
-            arrive_at(mut v, "n${i}", 0.0, y - step * 0.5, left - 6.0, step, st) { mut v => source(mut v, l, left - 12.0, size, step >= 34.0, chosen, ink, p) }
+            arrive_at(mut v, "n${i}", 0.0, y - step * 0.5, left - 6.0, step, st) { mut v => source(mut v, l, left - 12.0, size, step >= 34.0, !tight, chosen, near, ink, p) }
         }
         let top_st = s.come(mut v, HEADS)
         let beat = if alive { if grown > gx { thump(s.tick % BEAT) } else { 0.0 } } else { f.beat }
         at(mut v, "heart", gx - big * HEART_WIDE, mid - big * HEART_UP, big * HEART_WIDE * 2.0, big * (HEART_UP + HEART_DOWN)) { mut v => organ(mut v, big, beat, s.glows, p) }
-        if !tight { arrive_at(mut v, "h0", 0.0, 6.0, left, 20.0, top_st) { mut v => word(mut v, "t", if f.whole { "projects" } else { "saved notes" }, 12.0, TEXT, p.faint) } }
-        let label = if close { "index ${f.loads}×" } else { "MEMORY.md, loaded ${f.loads}×" }
+        let from = if f.whole { "projects" } else { "saved notes" }
+        let fw = cells(from).to_f32() * 12.0 * EM + 2.0
+        if !tight { arrive_at(mut v, "h0", left - 10.0 - fw, 6.0, fw, 20.0, top_st) { mut v => word(mut v, "t", from, 12.0, TEXT, p.faint) } }
+        let label = if close { "MEMORY.md ${f.loads}×" } else { "MEMORY.md, loaded ${f.loads}×" }
         let lw = cells(label).to_f32() * 12.0 * EM
         arrive_at(mut v, "h1", gx - lw * 0.5, crown, lw + 2.0, 20.0, top_st) { mut v => word(mut v, "t", label, 12.0, TEXT, p.red) }
         if !tight { arrive_at(mut v, "h2", end + 8.0, 6.0, right, 20.0, top_st) { mut v => word(mut v, "t", "what became of it", 12.0, TEXT, p.faint) } }
         for k in 0..4u64 {
-            if !f.ever[k] { continue }
+            if !f.ever[k] || (k == 3 && f.shown[3] == 0) { continue }
             // What became of the notes shows once the blood gets there.
             let st = s.come(mut v, ROWS + 14 + k * 3)
-            arrive_at(mut v, "f${k}", end + 8.0, fy[k] - 19.0, right, 38.0, st) { mut v => ending(mut v, FATES[k], f.shown[k], f.times[k], size, tight, glow[k], p) }
+            arrive_at(mut v, "f${k}", end + 8.0, fy[k] - 19.0, right, 38.0, st) { mut v => ending(mut v, FATES[k], f.shown[k], f.times[k], size, tight, s.replay is .Some(_), glow[k], p) }
             // A note can end in both, so the two counts pass the number of notes.
             if k == 1 && f.both > 0 && room > 58.0 { arrive_at(mut v, "both", end + 8.0, fy[k] + 20.0, right, 18.0, st) { mut v => word(mut v, "t", "${f.both} also opened", 12.0, TEXT, p.faint) } }
         }
@@ -504,19 +520,25 @@ fn flow(mut v: ui.View<Msg>, s: State, w: f32, h: f32, p: Look) {
     }
 }
 
-/// The name a vessel starts from.
-priv fn source(mut v: ui.View<Msg>, l: Lane, w: f32, size: f32, roomy: bool, chosen: bool, ink: ui.Color, p: Look) {
-    hit(mut v, "${l.name}, ${marrow.count(l.uses, "use", "")}", ui.Style { bg: .Some(ui.Color.clear()) }, chosen, l.msg.clone())
-    v.col("f", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+/// The name a vessel starts from, right beside it, with how often the note was used.
+priv fn source(mut v: ui.View<Msg>, l: Lane, w: f32, size: f32, roomy: bool, counted: bool, chosen: bool, near: bool, ink: ui.Color, p: Look) {
+    // In the replay, up to the day it is at.
+    let uses = l.times[0] + l.times[1]
+    hit(mut v, "${l.name}, ${marrow.count(uses, "use", "")}", ui.Style { bg: .Some(if chosen { p.paper } else { ui.Color.clear() }) }, chosen, l.msg.clone())
+    v.col("f", ui.Box { h: .Fill, justify: .Center, align: .End }) { mut v =>
         v.decorative()
-        line(mut v, "t", l.name, w, size, TEXT, ink)
-        // What the red name and the "×" mean.
-        if l.blocked() && roomy { word(mut v, "y", "not in index", 12.0, TEXT, p.dim) }
+        let tail = if counted && !l.blocked() { "$uses×" } else { "" }
+        v.row("n", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+            line(mut v, "t", l.name, w - (if tail.len() > 0 { cells(tail).to_f32() * 12.0 * EM + 8.0 } else { 0.0 }), size, TEXT, ink)
+            if tail.len() > 0 { word(mut v, "k", tail, 12.0, TEXT, if near || chosen { p.text } else { p.faint }) }
+        }
+        // What the amber name and the "×" mean.
+        if l.blocked() && roomy { word(mut v, "y", "not in MEMORY.md", 12.0, TEXT, p.dim) }
     }
 }
 
 /// What became of the vessels that end here. A click lists those notes.
-priv fn ending(mut v: ui.View<Msg>, fate: Fate, shown: u64, times: u64, size: f32, tight: bool, glow: f32, p: Look) {
+priv fn ending(mut v: ui.View<Msg>, fate: Fate, shown: u64, times: u64, size: f32, tight: bool, past: bool, glow: f32, p: Look) {
     let near = v.is_hovered(v.scope_id().child("b"))
     let notes = marrow.count(shown, "note", "")
     let used = fate is .Opened | .Added
@@ -527,7 +549,7 @@ priv fn ending(mut v: ui.View<Msg>, fate: Fate, shown: u64, times: u64, size: f3
         let ink = if near || glow > 0.6 { p.text } else if glow > 0.2 { p.rose } else if used { p.red } else { p.dim }
         v.row("w", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
             if !tight { icon(mut v, "i", match fate { .Opened => .Eye, .Added => .Needle, .Unread => .Shut, .Gone => .Skull }, 14.0, if used || glow > 0.6 { .Wet } else { .Near }, p) }
-            word(mut v, "t", fate.word(tight), size, TEXT, ink)
+            word(mut v, "t", if past && fate is .Unread { "not read yet" } else { fate.word(tight) }, size, TEXT, ink)
         }
         word(mut v, "k", if used && !tight { "$notes, ${times}×" } else { notes.clone() }, 12.0, TEXT, if near { p.text } else { p.dim })
     }
@@ -569,17 +591,33 @@ fn timeline(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
                 return
             }
             if s.still { word(mut v, "t", if side < 100.0 { "reads/day" } else { "reads per day" }, 12.0, TEXT, p.dim); return }
+            if on {
+                v.row("two", ui.Box { h: .Fill, gap: 6.0 }) { mut v =>
+                    let half = (side - 22.0) * 0.5
+                    knob(mut v, "hold", if s.paused { "Go on with the replay" } else { "Pause the replay" }, if s.paused { .Play } else { .Pause }, half, .Hold, p)
+                    knob(mut v, "end", "Stop the replay", .Stop, half, .Replay, p)
+                }
+                return
+            }
             let near = v.is_hovered(v.scope_id().child("b"))
-            let st = ui.Style { bg: .Some(if near { p.wash } else { ui.Color.clear() }), border_w: 1.0, border: .Some(if on { p.red } else { p.edge }), hover_border: .Some(p.red) }
-            hit(mut v, if on { "Stop the replay" } else { "Replay the last 32 days" }, st, false, .Replay)
+            hit(mut v, "Replay the last 32 days", ui.Style { bg: .Some(if near { p.wash } else { ui.Color.clear() }), border_w: 1.0, border: .Some(p.edge), hover_border: .Some(p.dim) }, false, .Replay)
             v.row("f", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 7.0 }) { mut v =>
                 v.decorative()
-                if side > 100.0 { icon(mut v, "i", if on { .Stop } else { .Play }, 13.0, .Wet, p) }
-                word(mut v, "t", if on { "stop" } else { "replay" }, 12.5, TEXT, if on || near { p.red } else { p.text })
+                if side > 100.0 { icon(mut v, "i", .Play, 13.0, .Wet, p) }
+                word(mut v, "t", "replay", 12.5, TEXT, p.text)
             }
         }
         v.spacer("gap", .Fixed(16.0), .Fixed(1.0))
         days(mut v, s, uses, most, bw, head, p)
+    }
+}
+
+/// A button with only an icon on it.
+priv fn knob(mut v: ui.View<Msg>, key: str, name: str, mark: Shape, w: f32, move msg: Msg, p: Look) {
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
+        let near = v.is_hovered(v.scope_id().child("b"))
+        hit(mut v, name, ui.Style { bg: .Some(if near { p.wash } else { ui.Color.clear() }), border_w: 1.0, border: .Some(p.edge), hover_border: .Some(p.dim) }, false, move msg)
+        v.row("f", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); icon(mut v, "i", mark, 13.0, .Wet, p) }
     }
 }
 
@@ -601,7 +639,19 @@ fn bars(mut v: ui.View<Msg>, uses: Vec<u64>, most: u64, bw: f32, head: f32, p: L
 fn days(mut v: ui.View<Msg>, s: State, uses: Vec<u64>, most: u64, bw: f32, head: f32, p: Look) {
     v.col("days", ui.Box { w: .Fixed(bw), h: .Fixed(BARS + 20.0) }) { mut v =>
         v.decorative()
-        bars(mut v, uses, most, bw, head, p)
+        v.stack("run", ui.Box { w: .Fixed(bw), h: .Fixed(BARS) }) { mut v =>
+            bars(mut v, uses, most, bw, head, p)
+            // Where the replay is, and the day it is there.
+            if s.replay is .Some(_) {
+                let x = std.num.min(bw * head / DAYS.to_f32(), bw - 2.0)
+                let when = marrow.day(s.clock(), s.lib.offset)
+                let long = cells(when).to_f32() * 12.0 * EM + 10.0
+                at(mut v, "head", x, 0.0, 2.0, BARS) { mut v => v.rect("l", ui.Box { w: .Fixed(2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.text) }) }) }
+                let near = if x + long > bw { x - long } else { x + 2.0 }
+                at(mut v, "day", near, 0.0, long, 18.0) { mut v => v.rect("g", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.ground) }) }) }
+                at(mut v, "when", near + 5.0, 0.0, long, 18.0) { mut v => word(mut v, "t", when, 12.0, BOLD, p.text) }
+            }
+        }
         v.row("dates", ui.Box { w: .Fixed(bw), h: .Fixed(20.0), align: .End }) { mut v =>
             for c in 0..4u64 {
                 let day = s.lib.now - (DAYS - 1 - c * 8).to_i64() * marrow.DAY
@@ -625,4 +675,13 @@ priv fn bar(mut c: ui.canvas.Ctx, day: u64, w: f32, tall: f32, past: bool, p: Lo
         dots.end(mut c)
     }
     c.line(ui.canvas.Pt.new(0.0, BARS - 0.5), ui.canvas.Pt.new(w, BARS - 0.5), ui.canvas.StrokeStyle { width: 1.0, ink: if past { p.faint } else { p.line } })
+}
+
+/// Where the blood of note `i` goes, in a line.
+fn State.course(s: State, i: u64) -> str {
+    let n: view marrow.Note = s.lib.notes[i]
+    let (read, added) = (n.events.count({ e => e.act is .Read }), n.events.count({ e => e.act is .Recalled }))
+    if n.advice is .Gone { return "${n.title}: gone since ${marrow.day(went(n), s.lib.offset)}." }
+    if read + added == 0 { return "${n.title}: ${if n.named { "Claude never read it." } else { "not in MEMORY.md, so Claude never found it." }}" }
+    "${n.title}: opened $read×, added to messages $added×."
 }

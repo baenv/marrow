@@ -4,8 +4,9 @@ namespace marrow
 const FRESH_DAYS: i64 = 14
 const OLD_DAYS: i64 = 90
 
-priv fn say(mut n: Note, advice: Advice, move why: str) {
+priv fn say(mut n: Note, advice: Advice, move gist: str, move why: str) {
     n.advice = advice
+    n.gist = move gist
     n.why = move why
 }
 
@@ -43,12 +44,15 @@ priv fn judge_index(mut n: Note, files: Vec<str>, text: str) {
     let end = loaded_end(text)
     if end < text.len() && std.text.trim(text[end..text.len()].clone()).len() > 0 {
         let rest = std.text.count(text[end..text.len()].clone(), "\n")
-        return say(mut n, .Fix, "Too long. Claude loads the first 200 lines or 25 KB, so about ${count(std.num.max(rest, 1), "line", "")} at the end never reach it.")
+        return say(mut n, .Fix, "too long", "Too long. Claude loads the first 200 lines or 25 KB, so about ${count(std.num.max(rest, 1), "line", "")} at the end never reach it.")
     }
     for l in links(text) {
-        if !files.contains(l.0) { return say(mut n, .Fix, "It lists ${l.0}, but that file is gone.") }
+        if !files.contains(l.0) { return say(mut n, .Fix, "lists a lost note", "It lists ${l.0}, but that file is gone.") }
     }
-    say(mut n, .Keep, "All of it fits in what Claude loads.")
+    // The note itself carries the advice; its index only says so.
+    let missing = [f.clone() for f in files if f != n.file && !text.contains(f)]
+    let more = if missing.len() > 1 { " and ${count(missing.len() - 1, "more note", "")}" } else { "" }
+    say(mut n, .Keep, "", if missing.len() > 0 { "It doesn't list ${missing[0]}$more. Claude loads the rest, ${count(n.tokens(), "token", "")}." } else { "Claude loads all of it, ${count(n.tokens(), "token", "")}." })
 }
 
 /// Sets `advice` and `why` on every note. Call it once the events are in.
@@ -67,12 +71,14 @@ pub fn judge(mut lib: Library) {
             let file = lib.notes[i].file.clone()
             let at = std.text.find(text, file)  ?? text.len()
             lib.notes[i].listed = at < loaded_end(text)
+            lib.notes[i].named = at < text.len()
+            let checked = lib.notes[i].checked >= lib.notes[i].changed && lib.notes[i].checked > now - OLD_DAYS * DAY
             if at == text.len() {
-                say(mut lib.notes[i], .Fix, "MEMORY.md doesn't list it, so Claude may never find it. Add a line for it there.")
+                say(mut lib.notes[i], .Fix, "not in MEMORY.md", "MEMORY.md doesn't list it, so Claude may never find it. Add a line for it there.")
                 continue
             }
             if at >= loaded_end(text) {
-                say(mut lib.notes[i], .Fix, "Its line in MEMORY.md comes after the part Claude loads, so Claude may never find it. Move the line up.")
+                say(mut lib.notes[i], .Fix, "past what loads", "Its line in MEMORY.md comes after the part Claude loads, so Claude may never find it. Move the line up.")
                 continue
             }
             let twin: Option<u64> = .None
@@ -82,25 +88,26 @@ pub fn judge(mut lib: Library) {
                     break
                 }
             }
-            if twin is .Some(j) {
+            // You may want both.
+            if twin is .Some(j) && !checked {
                 let other = lib.notes[j].file.clone()
-                say(mut lib.notes[i], .Fix, "It says nearly the same as $other. One of them is enough.")
+                say(mut lib.notes[i], .Fix, "same as ${lib.notes[j].title}", "It says nearly the same as $other. One of them is enough.")
                 continue
             }
             let age = (now - lib.notes[i].changed) / DAY
             let uses = lib.notes[i].uses()
             if uses == 0 && age < FRESH_DAYS {
-                say(mut lib.notes[i], .Keep, "New, and not read yet. Give it a couple of weeks.")
+                say(mut lib.notes[i], .Keep, "", "New, and not read yet. Give it a couple of weeks.")
             } else if uses == 0 && covered < FRESH_DAYS {
-                say(mut lib.notes[i], .Keep, "Not read yet, but the logs only cover ${count(covered.to_u64(), "day", "")}.")
-            } else if (uses == 0 || age > OLD_DAYS) && lib.notes[i].checked >= lib.notes[i].changed && lib.notes[i].checked > now - OLD_DAYS * DAY {
-                say(mut lib.notes[i], .Keep, "Checked ${ago(lib.notes[i].checked, now)}, and still right.")
+                say(mut lib.notes[i], .Keep, "", "Not read yet, but the logs only cover ${count(covered.to_u64(), "day", "")}.")
+            } else if (uses == 0 || age > OLD_DAYS) && checked {
+                say(mut lib.notes[i], .Keep, "", "Checked ${ago(lib.notes[i].checked, now)}, and still right.")
             } else if uses == 0 {
-                say(mut lib.notes[i], .Review, "Claude hasn't opened it in ${count(covered.to_u64(), "day", "")} of logs. Delete it if it no longer matters.")
+                say(mut lib.notes[i], .Review, "never opened", "Claude hasn't opened it in ${count(covered.to_u64(), "day", "")} of logs. Delete it if it no longer matters.")
             } else if age > OLD_DAYS {
-                say(mut lib.notes[i], .Review, "Claude still reads it, but it last changed ${ago(lib.notes[i].changed, now)}. Check that it's still true.")
+                say(mut lib.notes[i], .Review, "old, still read", "Claude still reads it, but it is more than $OLD_DAYS days old. Check that it's still true.")
             } else {
-                say(mut lib.notes[i], .Keep, "Claude reads it. It last changed ${ago(lib.notes[i].changed, now)}.")
+                say(mut lib.notes[i], .Keep, "", "Claude reads it. Less than $OLD_DAYS days old.")
             }
         }
     }

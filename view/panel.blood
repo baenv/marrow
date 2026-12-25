@@ -1,7 +1,7 @@
 /// The panel for one note: the verdict, three numbers, the month, then what it says.
 namespace marrow.view
 
-/// Lines of the note, and of a quote, before "show all".
+/// Lines of the note, and of a quote, before the link to the rest.
 const BRIEF: u64 = 7
 const QUOTE: u64 = 3
 
@@ -64,11 +64,7 @@ priv fn heading(mut v: ui.View<Msg>, key: str, mark: Shape, words: str, act: str
         word(mut v, "t", words, 16.0, COND, p.text)
         v.space()
         if act.len() > 0 {
-            v.stack("more", ui.Box { w: .Fixed(cells(act).to_f32() * 12.0 * EM + 2.0), h: .Fixed(if v.width() < 720.0 { 44.0 } else { 28.0 }) }) { mut v =>
-                let near = v.is_hovered(v.scope_id().child("b"))
-                hit(mut v, "$act, ${fold(words)}", ui.Style { bg: .Some(ui.Color.clear()) }, false, msg.clone())
-                v.row("f", ui.Box { h: .Fill, align: .End, pad: ui.Insets { bottom: 2.0 } }) { mut v => v.decorative(); word(mut v, "t", act, 12.0, TEXT, if near { p.text } else { p.red }) }
-            }
+            press(mut v, "more", act, "$act, ${fold(words)}", msg.clone(), p)
         }
     }
 }
@@ -127,6 +123,7 @@ fn panel(mut v: ui.View<Msg>, s: State, i: u64, w: f32, wide: bool, p: Look) {
             line(mut v, "k", "${kind_word(n.kind)} in ${s.lib.projects[n.project].name}", inner - 110.0, 12.0, TEXT, p.dim)
         }
     }
+    v.stack("sheet", ui.Box { h: .Fill }) { mut v =>
     v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: edge, right: edge } }) { mut v =>
         v.row("hero", ui.Box { style: st[1], w: .Fixed(inner), align: .Center, gap: 16.0 }) { mut v =>
             let hit = s.ringing()
@@ -139,8 +136,8 @@ fn panel(mut v: ui.View<Msg>, s: State, i: u64, w: f32, wide: bool, p: Look) {
             v.col("words", ui.Box { w: .Fixed(inner - 100.0), gap: 8.0 }) { mut v =>
                 para(mut v, "t", n.title, inner - 100.0, 25.0, COND, p.text)
                 match n.advice {
-                    .Fix => stamp(mut v, "w", "fix it", 13.0, p)
-                    .Review => word(mut v, "w", "check it", 13.0, BOLD, p.red)
+                    .Fix => stamp(mut v, "w", "fix it", 13.0, p.amber, p)
+                    .Review => word(mut v, "w", "check it", 13.0, BOLD, p.amber)
                     .Keep => v.row("w", ui.Box { w: .Hug, align: .Center, gap: 7.0 }) { mut v => icon(mut v, "i", .Heart, 14.0, .Wet, p); word(mut v, "t", "keep it", 13.0, BOLD, p.text) }
                     .Gone => word(mut v, "w", "gone", 13.0, BOLD, p.dim)
                 }
@@ -148,7 +145,8 @@ fn panel(mut v: ui.View<Msg>, s: State, i: u64, w: f32, wide: bool, p: Look) {
         }
         v.col("verdict", ui.Box { style: st[2], w: .Fixed(inner) }) { mut v =>
             v.spacer("g0", .Fill, .Fixed(12.0))
-            let why = strips(stress(n.why), [], inner, 13.5)
+            let just = if s.job_of(n.id) is .Some(j) { gone && s.jobs[j].swift && s.jobs[j].changed.len() > 0 } else { false }
+            let why = strips(stress(if just { "Deleted just now. You can still undo it." } else { n.why.clone() }), [], inner, 13.5)
             s.wire(mut why, n.project)
             prose(mut v, "why", why, 9, inner, 13.5, p.dim, p)
             settle(mut v, s, i, inner, p)
@@ -164,7 +162,15 @@ fn panel(mut v: ui.View<Msg>, s: State, i: u64, w: f32, wide: bool, p: Look) {
             }
             v.spacer("g2", .Fill, .Fixed(12.0))
             let (uses, most) = s.tally(.Some(i))
-            days(mut v, s, uses, std.num.max(most, 3), inner, DAYS.to_f32(), p)
+            let k = n.uses()
+            if k > 2 {
+                days(mut v, s, uses, std.num.max(most, 3), inner, DAYS.to_f32(), p)
+                word(mut v, "scale", "uses per day, up to $most", 12.0, TEXT, p.faint)
+            } else if k > 0 {
+                // Two bars are no chart.
+                let when = [marrow.day(n.events[n.events.len() - 1 - k].at, s.lib.offset) for k in 0..n.events.len() if n.events[n.events.len() - 1 - k].act.is_use()]
+                if when.len() > 0 { word(mut v, "when", "used ${std.text.join(when, ", ")}", 12.5, TEXT, p.dim) }
+            }
         }
         v.col("says", ui.Box { style: st[4], w: .Fixed(inner) }) { mut v =>
             if n.body.len() > 0 || n.about.len() > 0 {
@@ -172,13 +178,13 @@ fn panel(mut v: ui.View<Msg>, s: State, i: u64, w: f32, wide: bool, p: Look) {
                 let lines = stressed(strips(n.body, terms, inner, size))
                 s.wire(mut lines, n.project)
                 let long = lines.len() > BRIEF + 2
-                heading(mut v, "h1", .Page, "WHAT IT SAYS", if !long { "" } else if s.whole { "show less" } else { "show all" }, .Whole, inner, p)
+                heading(mut v, "h1", .Page, "WHAT IT SAYS", if !long { "" } else if s.whole { "show less" } else { "all of it" }, .Whole, inner, p)
                 if n.about.len() > 0 { prose(mut v, "about", stressed(strips(n.about, terms, inner, 13.5)), 6, inner, 13.5, p.text, p); v.spacer("g3", .Fill, .Fixed(8.0)) }
                 prose(mut v, "text", lines, if long && !s.whole { BRIEF } else { lines.len() }, inner, size, p.dim, p)
                 if long && !s.whole {
                     let rest: u64 = 0
                     for i in BRIEF..lines.len() { if lines[i].text.len() > 0 { rest += 1 } }
-                    word(mut v, "rest", "and ${marrow.count(rest, "more line", "")}", size, TEXT, p.faint)
+                    press(mut v, "rest", "and ${marrow.count(rest, "more line", "")}", "Show all of the note", .Whole, p)
                 }
             }
             if n.events.len() > 0 && !(n.kind is .Index) {
@@ -186,7 +192,7 @@ fn panel(mut v: ui.View<Msg>, s: State, i: u64, w: f32, wide: bool, p: Look) {
                 // Without words, the last use; without a use, whatever happened last.
                 let used = spoken ?? (n.events.find_index { e => e.act.is_use() } ?? 0)
                 let more = n.events.len() > 1
-                heading(mut v, "h2", if s.log { .Voice } else { act_shape(n.events[used].act) }, if s.log || !n.events[used].act.is_use() { "HISTORY" } else { "LAST USE" }, if !more { "" } else if s.log { "show less" } else { "show all" }, .Log, inner, p)
+                heading(mut v, "h2", if s.log { .Voice } else { act_shape(n.events[used].act) }, if s.log || !n.events[used].act.is_use() { "HISTORY" } else { "LAST USE" }, if !more { "" } else if s.log { "show less" } else { "all ${n.events.len()} events" }, .Log, inner, p)
                 if s.log {
                     hline(mut v, "r3", p.line)
                     for e in 0..std.num.min(n.events.len(), 40) { event(mut v, e, n.events[e], s, terms, inner, p) }
@@ -200,18 +206,22 @@ fn panel(mut v: ui.View<Msg>, s: State, i: u64, w: f32, wide: bool, p: Look) {
                 }
                 if spoken is .Some(_) {
                     v.spacer("g4", .Fill, .Fixed(8.0))
-                    para(mut v, "honest", "It came after the note. That doesn't prove the note caused it.", inner, 12.0, TEXT, p.faint)
+                    para(mut v, "honest", "It came after the note. That doesn't prove the note caused it.", inner, 12.5, TEXT, p.dim)
                 }
             }
-            v.spacer("g5", .Fill, .Fixed(22.0))
-            hline(mut v, "r4", p.line)
-            v.row("foot", ui.Box { w: .Fixed(inner), h: .Fixed(36.0), align: .Center }) { mut v =>
-                let cost = if gone { "" } else { "${n.tokens()} tokens" }
-                line(mut v, "f", n.file, inner - cells(cost).to_f32() * 7.2 - 16.0, 12.0, TEXT, p.faint)
-                v.space()
-                if !gone { word(mut v, "c", cost, 12.0, TEXT, p.faint) }
-            }
         }
-        v.spacer("end", .Fill, .Fixed(20.0))
+        v.spacer("end", .Fill, .Fixed(FADE))
+    }
+    sink(mut v, FADE, p)
+    }
+    // The file stays in sight, however long the note is.
+    v.col("foot", ui.Box { style: st[4], w: .Fixed(w), pad: ui.Insets { left: edge, right: edge } }) { mut v =>
+        hline(mut v, "r4", p.line)
+        v.row("f", ui.Box { w: .Fixed(inner), h: .Fixed(36.0), align: .Center }) { mut v =>
+            let cost = if gone { "" } else { "${n.tokens()} tokens" }
+            line(mut v, "f", n.file, inner - cells(cost).to_f32() * 7.2 - 16.0, 12.0, TEXT, p.dim)
+            v.space()
+            if !gone { word(mut v, "c", cost, 12.0, TEXT, p.dim) }
+        }
     }
 }

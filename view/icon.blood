@@ -6,7 +6,7 @@ namespace marrow.view
 const CUT: u64 = 13
 
 /// Every shape the ink prints. `Drop` is round and has no cut; the others are the pictures below.
-@derive(Copy, Eq) enum Shape { Drop, You, Stitch, Bone, Chain, Spine, Lens, Cross, Play, Stop, Voice, Eye, Shut, Needle, Skull, Dish, Heart, Vessel, Page }
+@derive(Copy, Eq) enum Shape { Drop, You, Stitch, Bone, Chain, Spine, Lens, Cross, Play, Stop, Voice, Eye, Shut, Needle, Skull, Dish, Heart, Vessel, Page, Tick, Pause }
 
 fn shape_of(k: marrow.Kind) -> Shape {
     match k { .User => .You, .Feedback => .Stitch, .Project | .Other => .Bone, .Reference => .Chain, .Index => .Spine }
@@ -53,6 +53,10 @@ priv fn cut(s: Shape) -> str {
         .Heart => "..###...###...#####.#####.#######################################.###########..###########...#########.....#######.......#####.........###...........#..................."
         // Flow
         .Vessel => "##.........#####.......###.###.....###...###...###.....###.###.......#####.........###..........###..........###..........###..........###..........###...........#......"
+        // Done
+        .Tick => "........................##..........###.........###.........###.........###...##....###....###..###......######........####..........##.................................."
+        // Hold the replay
+        .Pause => "...............###...###....###...###....###...###....###...###....###...###....###...###....###...###....###...###....###...###....###...###....###...###..............."
         // Notes, and what one says
         .Page => ".##########...###########..##......###..###########..##.......##..###########..##.......##..###########..##.......##..###########..###########....##...........#........."
     }
@@ -83,7 +87,7 @@ fn engrave(mut c: ui.canvas.Ctx, d: Drop, p: Look) {
             let (tone, _) = shade(n)
             let grain = ((j * 37 + i * 17) % 13).to_f32() / 13.0 - 0.5
             let heat = tone + grain * 0.14 + d.glow * 0.34
-            let ink = if !d.lit { if d.near { p.dim } else { p.faint } }
+            let ink = if d.bone { p.text } else if !d.lit { if d.near { p.dim } else { p.faint } }
                 else if heat > 0.98 { p.shine } else if heat > 0.86 { p.rose } else if heat > 0.62 { p.coral } else if heat < 0.26 { p.deep } else { p.accent }
             let full = if d.lit { 0.7 + 0.3 * tone } else if d.near { 0.42 + 0.4 * tone } else { 0.2 + 0.4 * tone }
             dots.dot(mut c, left + (i.to_f32() + 0.5) * pitch, pitch * 0.48 * std.f32.sqrt(full), ink)
@@ -92,19 +96,19 @@ fn engrave(mut c: ui.canvas.Ctx, d: Drop, p: Look) {
     }
 }
 
-/// How an icon is printed: wet and red, or dry and grey, a shade lighter under the pointer.
-@derive(Copy, Eq) enum Tint { Wet, Dry, Near }
+/// How an icon is printed: wet and red, dry and grey, a shade lighter under the pointer, or white as bone.
+@derive(Copy, Eq) enum Tint { Wet, Dry, Near, Bone }
 
 /// An icon `size` points square.
 fn icon(mut v: ui.View<Msg>, key: str, s: Shape, size: f32, t: Tint, p: Look) {
-    let rev: u64 = match t { .Wet => 1, .Dry => 3, .Near => 5 }
+    let rev: u64 = match t { .Wet => 1, .Dry => 3, .Near => 5, .Bone => 7 }
     v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
         v.decorative()
-        drop(mut v, rev | (shape_no(s) << 3), Drop { shape: s, lit: t is .Wet, near: t is .Near, dots: 6.5, pitch: size / 13.0, w: size, h: size }, p)
+        drop(mut v, rev | (shape_no(s) << 3), Drop { shape: s, lit: t is .Wet | .Bone, bone: t is .Bone, near: t is .Near, dots: 6.5, pitch: size / 13.0, w: size, h: size }, p)
     }
 }
 
 /// A number for each shape, to tell one drawing from another.
 fn shape_no(s: Shape) -> u64 {
-    match s { .Drop => 0, .You => 1, .Stitch => 2, .Bone => 3, .Chain => 4, .Spine => 5, .Lens => 6, .Cross => 7, .Play => 8, .Stop => 9, .Voice => 10, .Eye => 11, .Shut => 12, .Needle => 13, .Skull => 14, .Dish => 15, .Heart => 16, .Vessel => 17, .Page => 18 }
+    match s { .Drop => 0, .You => 1, .Stitch => 2, .Bone => 3, .Chain => 4, .Spine => 5, .Lens => 6, .Cross => 7, .Play => 8, .Stop => 9, .Voice => 10, .Eye => 11, .Shut => 12, .Needle => 13, .Skull => 14, .Dish => 15, .Heart => 16, .Vessel => 17, .Page => 18, .Tick => 19, .Pause => 20 }
 }

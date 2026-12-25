@@ -76,16 +76,17 @@ priv fn window(move state: marrow.view.State, fonts: str, at: Option<Places>) ->
 
 /// What the thread that listens leaves for the window: the newest library, or that it can't listen.
 /// `out` is what the window wants done, `news` what the threads that run Claude have to tell.
-struct Mail { next: Option<marrow.Library> = .None, reading: marrow.view.Reading = marrow.view.Reading {}, deaf: bool = false, stop: bool = false, sight: marrow.view.Sight = .Front, out: marrow.view.Outbox = marrow.view.Outbox {}, news: Vec<(u64, marrow.Said)> = [] }
+struct Mail { next: Option<marrow.Library> = .None, reading: marrow.view.Reading = marrow.view.Reading {}, deaf: bool = false, stop: bool = false, sight: marrow.view.Sight = .Front, wall: i64 = 0, out: marrow.view.Outbox = marrow.view.Outbox {}, news: Vec<(u64, marrow.Said)> = [] }
 
 shareable extern service Screen { fn sight() -> u32 = "marrow_sight" }
 
-/// Looks a few times a second who sees the window, until it closes.
+/// Looks a few times a second who sees the window, and at the clock, until it closes.
 priv fn glance(mail: u64) needs { Screen, std.sys.Clock } {
     loop {
         let n = Screen.sight()
         let sight: marrow.view.Sight = if n == 0 { .Front } else if n == 1 { .Beside } else { .Hidden }
-        if std.hot.try_with_box_mut<Mail, bool>(mail, |mut m: Mail| { m.sight = sight; m.stop }) == .Some(true) { return }
+        let now = std.sys.Clock.wall().ns / 1_000_000_000
+        if std.hot.try_with_box_mut<Mail, bool>(mail, |mut m: Mail| { m.sight = sight; m.wall = now; m.stop }) == .Some(true) { return }
         std.sys.Clock.sleep(std.time.millis(150))
     }
 }
@@ -98,7 +99,9 @@ priv fn desk_draw(d: Desk, mut v: ui.View<marrow.view.Msg>) { marrow.view.draw(d
 priv fn desk_on(mut d: Desk, move msg: marrow.view.Msg, move cmds: ui.Cmds<marrow.view.Msg>) -> ui.Cmds<marrow.view.Msg> {
     let hears = msg is .Listen | .Frame
     if hears {
-        d.page.sight = std.hot.try_with_box_mut<Mail, marrow.view.Sight>(d.mail, |mut m: Mail| m.sight) ?? d.page.sight
+        let seen = std.hot.try_with_box_mut<Mail, (marrow.view.Sight, i64)>(d.mail, |mut m: Mail| (m.sight, m.wall)) ?? (d.page.sight, d.page.wall)
+        d.page.sight = seen.0
+        d.page.wall = seen.1
         // `.None` while the other thread writes: the next time is soon enough.
         let got = std.hot.try_with_box_mut<Mail, (Option<marrow.Library>, bool, marrow.view.Reading)>(d.mail, |mut m: Mail| (std.mem.replace<Option<marrow.Library>>(mut m.next, .None), m.deaf, m.reading))
         if got is .Some(g) {
@@ -119,6 +122,8 @@ priv fn desk_on(mut d: Desk, move msg: marrow.view.Msg, move cmds: ui.Cmds<marro
             for i in d.page.out.writes { m.out.writes.push(i) }
             for c in d.page.out.checked { m.out.checked.push(c.clone()) }
             for x in d.page.out.deletes { m.out.deletes.push(x.clone()) }
+            for x in d.page.out.lists { m.out.lists.push(x.clone()) }
+            for i in d.page.out.drops { m.out.drops.push(i) }
             true
         })
         if sent is .Some(_) { d.page.out = marrow.view.Outbox {} }

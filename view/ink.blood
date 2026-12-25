@@ -11,14 +11,16 @@ pub struct Look {
     text: ui.Color, body: ui.Color, dim: ui.Color, faint: ui.Color
     /// `accent` prints shapes, `red` is for small type, `stamp` is the block behind black type.
     accent: ui.Color, red: ui.Color, stamp: ui.Color
+    /// Only for advice: what needs a look.
+    amber: ui.Color
     coral: ui.Color, rose: ui.Color, deep: ui.Color, shine: ui.Color, stain: ui.Color
 }
 
 pub fn look() -> Look {
     Look {
         ground: rgb(0x0a0a0a), wash: rgb(0x141312), paper: rgb(0x171613), line: rgb(0x2a2a2a), edge: rgb(0x606060)
-        text: rgb(0xffffff), body: rgb(0xe4e4e4), dim: rgb(0xa2a2a2), faint: rgb(0x808080)
-        accent: rgb(0xdc1f3a), red: rgb(0xff4057), stamp: rgb(0xe8324c)
+        text: rgb(0xffffff), body: rgb(0xe4e4e4), dim: rgb(0xb0b0b0), faint: rgb(0x929292)
+        accent: rgb(0xdc1f3a), red: rgb(0xff4057), stamp: rgb(0xe8324c), amber: rgb(0xf2a73b)
         coral: rgb(0xf54860), rose: rgb(0xff9aa8), deep: rgb(0xa31429), shine: rgb(0xfaf1ec), stain: rgb(0x3a0b13)
     }
 }
@@ -54,7 +56,7 @@ priv fn shade(n: (f32, f32, f32)) -> (f32, f32) {
 
 /// One drop. `dots` is its radius in dots; `lit` false prints the pale outline of an unused step.
 /// `hit` runs from 1 to 0 after a strike and throws off a ring of ink.
-@derive(Copy) struct Drop { shape: Shape, lit: bool, near: bool, dots: f32, pitch: f32, w: f32, h: f32, hit: f32 = 0.0, glow: f32 = 0.0 }
+@derive(Copy) struct Drop { shape: Shape, lit: bool, near: bool, dots: f32, pitch: f32, w: f32, h: f32, hit: f32 = 0.0, glow: f32 = 0.0, bone: bool = false }
 
 const HALF: u64 = 13
 

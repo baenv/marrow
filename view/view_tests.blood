@@ -88,8 +88,41 @@ test "the replay starts empty, ends where the page is, and stops itself" {
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     }
     assert s.flow().times[0] == whole.times[0] && s.flow().loads == whole.loads
-    w.input_with(mut s, .Activate { id: ui.key("root").child("main").child("time").child("play").child("b") }, draw, on)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("main").child("time").child("play").child("two").child("end").child("b") }, draw, on)
     assert s.replay is .None
+}
+
+test "a paused replay stays on its day, and lets the window rest" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    let _ = on(mut s, .Go(.Flow), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .Replay, ui.Cmds.new<Msg>())
+    for _ in 0..BLOOM + 10 { let _ = on(mut s, .Frame, ui.Cmds.new<Msg>()) }
+    let _ = on(mut s, .Hold, ui.Cmds.new<Msg>())
+    let at = s.replay
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
+    assert at is .Some(_) && s.replay == at && !s.lively && s.moving
+    let _ = on(mut s, .Hold, ui.Cmds.new<Msg>())
+    let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
+    assert s.replay != at && s.lively
+    // The next one starts running.
+    let _ = on(mut s, .Hold, ui.Cmds.new<Msg>())
+    for _ in 0..2u64 { let _ = on(mut s, .Replay, ui.Cmds.new<Msg>()) }
+    assert !s.paused && s.replay is .Some(_)
+}
+
+test "in the replay a note is unread until its first use, and there until it goes" {
+    let (_, s) = window(1180.0)
+    s.page = .Flow
+    s.replay = .Some(0)
+    let first = s.flow()
+    assert first.shown[2] == first.lanes.len() && first.shown[3] == 0 && first.ever[3]
+    s.replay = .Some(REPLAY)
+    let end = s.flow()
+    s.replay = .None
+    let rest = s.flow()
+    assert end.shown[2] == rest.shown[2] && end.shown[2] < first.shown[2] && end.shown[3] == rest.shown[3]
 }
 
 test "with motion off nothing replays" {
@@ -653,7 +686,7 @@ test "a new page brings in more than a new filter, and typing brings in nothing"
 }
 
 test "every icon has its own picture, and fills its square" {
-    let all: [Shape; 18] = [.You, .Stitch, .Bone, .Chain, .Spine, .Lens, .Cross, .Play, .Stop, .Voice, .Eye, .Shut, .Needle, .Skull, .Dish, .Heart, .Vessel, .Page]
+    let all: [Shape; 20] = [.You, .Stitch, .Bone, .Chain, .Spine, .Lens, .Cross, .Play, .Stop, .Voice, .Eye, .Shut, .Needle, .Skull, .Dish, .Heart, .Vessel, .Page, .Tick, .Pause]
     for a in 0..all.len() {
         assert cut(all[a]).len() == CUT * CUT && shape_no(all[a]) == a + 1
         for b in 0..a { assert cut(all[a]) != cut(all[b]) }
@@ -690,7 +723,7 @@ test "a note Claude can't settle is yours to keep or delete" {
     assert s.jobs.len() == 1 && s.out.deletes.len() == 0 && s.out.checked.len() == 0
     told(mut s, s.jobs[0].id, .Text("I can't tell. I'd keep it."))
     told(mut s, s.jobs[0].id, .End { ok: true, words: "" })
-    assert stage_word(s.jobs[0]) == "not settled, your call"
+    assert stage_word(s.jobs[0]) == "couldn't decide, your call"
     for size in [1180.0f32, 390.0] { let win = ui.Scene.open<Msg>(4096, size, 700.0); let _ = win.step_with(s, mut sh, ui.OutlineText {}, draw) }
     let _ = on(mut s, .Keep(i), ui.Cmds.new<Msg>())
     assert s.out.checked == [id.clone()] && stage_word(s.jobs[0]) == "done"
@@ -710,4 +743,118 @@ test "a note Claude can't settle is yours to keep or delete" {
     let index = s.lib.notes.find_index({ n => n.kind is .Index }) ?? 99
     let _ = on(mut s, .Delete(index), ui.Cmds.new<Msg>())
     assert s.jobs.len() == 2
+}
+
+test "a note MEMORY.md lacks gets its line with one click, and the way back" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.able = true
+    let i = s.lib.notes.find_index({ n => !n.named && !(n.advice is .Gone) }) ?? 99
+    let id = s.lib.notes[i].id.clone()
+    s.open = .Some(i)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Enlist(i), ui.Cmds.new<Msg>())
+    let job = s.jobs[0].id
+    assert s.out.lists == [(job, id.clone())] && s.busy(id) && s.out.orders.len() == 0 && s.jobs[0].vein_height(false) == 0.0
+    let _ = on(mut s, .Enlist(i), ui.Cmds.new<Msg>())
+    assert s.jobs.len() == 1
+    for said in [marrow.Said.Changed(["-x/memory/MEMORY.md"]), .Text("Added a line to MEMORY.md."), .End { ok: true, words: "" }] { told(mut s, job, said) }
+    s.lib.notes[i].named = true
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Undo(job), ui.Cmds.new<Msg>())
+    told(mut s, job, .Undone("Put back."))
+    assert s.out.undos == [job] && stage_word(s.jobs[0]) == "undone" && s.jobs[0].answer == "Put back."
+    // One the index names has nothing to add.
+    let _ = on(mut s, .Enlist(i), ui.Cmds.new<Msg>())
+    assert s.jobs.len() == 1
+}
+
+test "a change that was held back can be let go, or tried again" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.able = true
+    let i = s.lib.notes.find_index({ n => n.advice is .Review }) ?? 99
+    s.open = .Some(i)
+    let bad = marrow.Trial { tests: [marrow.Test { question: "Which?", file: "note", quote: "x", right: "pnpm", before: "pnpm", after: "npm", was: .Right, is_now: .Wrong }] }
+    for turn in 0..2u64 {
+        let _ = on(mut s, .Resolve(i), ui.Cmds.new<Msg>())
+        let id = s.jobs[turn].id
+        for said in [marrow.Said.Start, .Tried(bad.clone()), .Text("I changed it."), .End { ok: true, words: "" }] { told(mut s, id, said) }
+        assert s.jobs[turn].stage is .Held && stage_word(s.jobs[turn]) == "not written"
+        for size in [1180.0f32, 390.0] { let win = ui.Scene.open<Msg>(4096, size, 700.0); let _ = win.step_with(s, mut sh, ui.OutlineText {}, draw) }
+        if turn == 0 {
+            let _ = on(mut s, .Discard(id), ui.Cmds.new<Msg>())
+            assert s.out.drops == [id] && s.jobs[0].stage is .Stopped && s.jobs[0].trial is .None
+            // Too late to write it.
+            let _ = on(mut s, .Write(id), ui.Cmds.new<Msg>())
+            assert s.out.writes.len() == 0
+        } else {
+            let _ = on(mut s, .Again(id), ui.Cmds.new<Msg>())
+            assert s.out.drops.len() == 2 && s.jobs.len() == 3 && s.jobs[2].stage is .Waiting && s.jobs[2].note == s.jobs[1].note
+        }
+    }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+test "questions come one at a time, and a pick goes on to the next" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.able = true
+    s.draft = "tidy"
+    let _ = on(mut s, .Send, ui.Cmds.new<Msg>())
+    let id = s.jobs[0].id
+    for said in [marrow.Said.Start, .Text("[[ask First? | a | b]]\n[[ask Second? | c | d]]"), .End { ok: true, words: "" }] { told(mut s, id, said) }
+    assert stage_word(s.jobs[0]) == "needs your answer" && s.jobs[0].turn == 0
+    let _ = on(mut s, .Pick(id, 0, 1), ui.Cmds.new<Msg>())
+    assert s.jobs[0].turn == 1 && !s.jobs[0].replied
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Turn(id, 0), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .Turn(id, 7), ui.Cmds.new<Msg>())
+    assert s.jobs[0].turn == 0 && s.jobs[0].asks[0].picked[1]
+    let _ = on(mut s, .Pick(id, 1, 0), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .Reply(id), ui.Cmds.new<Msg>())
+    assert s.jobs[0].replied && s.jobs[1].words == "b, c" && stage_word(s.jobs[0]) == "done"
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+test "of the notes that need care the ones to fix lead, each with its reason" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.tab = .Care
+    assert s.ranks() == 2
+    for i in 0..s.lib.notes.len() {
+        let n: view marrow.Note = s.lib.notes[i]
+        if n.advice is .Fix { assert s.ranked(i, 0) && !s.ranked(i, 1) && s.aside(n).len() > 0 }
+        if n.advice is .Review { assert !s.ranked(i, 0) && s.ranked(i, 1) && s.aside(n).len() > 0 }
+    }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    s.tab = .Gone
+    for n in s.lib.notes { if n.advice is .Gone { assert s.aside(n).starts_with("gone since ") } }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+test "a step says which one it is, and for how long" {
+    let (_, s) = window(1180.0)
+    s.able = true
+    s.draft = "tidy"
+    s.wall = 1000
+    let _ = on(mut s, .Send, ui.Cmds.new<Msg>())
+    let id = s.jobs[0].id
+    told(mut s, id, .Start)
+    assert s.pace_word(s.jobs[0]) == ""
+    told(mut s, id, .Step("reading a.md"))
+    s.wall = 1024
+    assert s.pace_word(s.jobs[0]) == "step 1, 24 s"
+    s.wall = 1085
+    assert s.pace_word(s.jobs[0]) == "step 1, 1 min 25 s"
+}
+
+test "what a search left empty can go to Claude" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.able = true
+    let _ = on(mut s, .Find("zzqqxx"), ui.Cmds.new<Msg>())
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Pass, ui.Cmds.new<Msg>())
+    assert s.draft == "zzqqxx" && s.jobs.len() == 0
 }

@@ -42,6 +42,10 @@ pub struct Note {
     pub events: Vec<Event>
     pub advice: Advice = .Keep
     pub why: str = ""
+    /// `why` in a few words, for a list. Empty when nothing is wrong.
+    pub gist: str = ""
+    /// Whether MEMORY.md names this note at all, loaded or not.
+    pub named: bool = true
     /// Whether the part of MEMORY.md that Claude loads names this note.
     pub listed: bool = true
     /// When Claude or you last checked it and found it right. 0 is never.

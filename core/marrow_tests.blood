@@ -293,3 +293,35 @@ test "a change is tested blind, and a lost answer holds it back" {
     assert t.worse() && t.verdict().starts_with("The new notes lose")
     assert t.changes[0].lines() == (["uses npm"], ["uses pnpm"])
 }
+
+test "a new line in the index lands where Claude loads it" {
+    assert list_in("", "x", "x.md", "") == "- [x](x.md)\n"
+    assert list_in("- [a](a.md)\n", "x", "x.md", "what") == "- [a](a.md)\n- [x](x.md): what\n"
+    let long = "# Notes\n"
+    for i in 0..240u64 { long.push("- [n$i](n$i.md)\n") }
+    let out = list_in(long, "x", "x.md", "")
+    assert out.starts_with("# Notes\n- [x](x.md)\n- [n0]") && out.len() == long.len() + 12
+}
+
+test "a note you keep though another says the same stays kept" {
+    let lib = Library.new(NOW)
+    lib.since = NOW - 60 * DAY
+    let p = lib.add_project("-p")
+    lib.notes.push(note(p, "-p", "MEMORY.md", "- [a](a.md)\n- [b](b.md)\n", NOW))
+    let same = "Never deploy the shop late on a Friday evening because nobody watches the error rate over the weekend."
+    for f in ["a.md", "b.md"] { lib.notes.push(note(p, "-p", f, same, NOW - 5 * DAY)) }
+    judge(mut lib)
+    assert advice_of(lib, "a.md") == .Fix && lib.notes[1].gist.starts_with("same as ") && lib.notes[1].named
+    lib.notes[1].checked = NOW
+    judge(mut lib)
+    assert lib.notes[1].advice == .Keep && lib.notes[1].gist == ""
+}
+
+test "the index names a note it lacks" {
+    let lib = Library.new(NOW)
+    let p = lib.add_project("-p")
+    for f in [("MEMORY.md", "- [a](a.md)\n"), ("a.md", "one"), ("b.md", "two"), ("c.md", "three")] { lib.notes.push(note(p, "-p", f.0, f.1, NOW)) }
+    judge(mut lib)
+    assert lib.notes[0].why.starts_with("It doesn't list b.md and 1 more note.") && lib.notes[0].advice == .Keep
+    assert !lib.notes[2].named && lib.notes[1].named && lib.notes[2].gist == "not in MEMORY.md"
+}
