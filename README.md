@@ -31,12 +31,12 @@ no notes yet? `out/marrow --sample` opens made-up ones.
 <img src="docs/notes.png" width="960" alt="The Notes page with made-up notes. One note is open, with its verdict and the buttons to settle it. The ask box is at the bottom.">
 
 **notes.** each step is four days. red: Claude used it. grey: it didn't. start with "needs care".<br>
-**flow.** `MEMORY.md` is the heart. notes run into it, and out to what became of them. the busier the note, the faster it beats. a red × is missing from `MEMORY.md`.<br>
+**flow.** `MEMORY.md` is the heart. notes run into it, and out to what became of them. the busier the note, the faster it beats. an amber × is missing from `MEMORY.md`.<br>
 **search.** Cmd+F. `dshbrd` finds "dashboards".
 
 ## ask Claude
 
-<img src="docs/test.png" width="960" alt="A request in the ask box, with made-up notes: check the checkout note and fix it. The blood vessel is full. It works: 1 of 3 right before, 3 of 3 after. Below it, a question with the old answer and the new one.">
+<img src="docs/test.png" width="960" alt="A request in the ask box, with made-up notes: check the checkout note and fix it. Done and tested. It works: 1 of 3 right before, 3 of 3 after. Below it, two questions, each with the old answer and the new one.">
 
 Cmd+K, then say it your way:
 
