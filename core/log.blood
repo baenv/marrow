@@ -25,9 +25,7 @@ priv fn has(b: [u8], needle: str) -> bool { seek(b, needle, 0) is .Some(_) }
 priv fn line_end(b: [u8], from: u64) -> u64 { seek(b, "\n", from) ?? b.len() }
 
 priv fn line_start(b: [u8], at: u64) -> u64 {
-    let i = at
-    while i > 0 && b[i - 1] != '\n' { i -= 1 }
-    i
+    if std.bytes.rfind_byte(b[0..at], '\n') is .Some(i) { i + 1 } else { 0 }
 }
 
 /// `text` on one line, cut to `EXCERPT` bytes between words.
@@ -77,19 +75,20 @@ priv fn asked_before(b: [u8], at: u64) -> str {
     ""
 }
 
-priv fn answer_after(b: [u8], at: u64) -> str {
+/// `.None` when `b` ends before there is one, and "" when there is none near.
+priv fn answer_after(b: [u8], at: u64) -> Option<str> {
     let start = at
     for _ in 0..NEAR {
-        if start >= b.len() { return "" }
+        if start >= b.len() { return .None }
         let end = line_end(b, start)
         let line = b[start..end]
         if has(line, "\"type\":\"assistant\"") && has(line, "\"type\":\"text\"") {
             let w = words(line, "assistant")
-            if w.len() > 0 { return excerpt(w) }
+            if w.len() > 0 { return .Some(excerpt(w)) }
         }
         start = end + 1
     }
-    ""
+    .Some("")
 }
 
 /// `folder/memory/file.md` from a path or a command that holds `projects/folder/memory/file.md`.
@@ -150,17 +149,37 @@ priv fn acts(v: std.json.Value) -> Vec<(str, Act)> {
 }
 
 /// Reads the value of `"key":"..."` straight from the bytes, for the first line that has it.
-priv fn peek(b: [u8], key: str) -> str {
+priv fn peek(b: [u8], key: str) -> Option<str> {
     let head = "\"$key\":\""
-    let at = seek(b, head, 0) ?? return ""
+    let at = seek(b, head, 0) ?? return .None
     let from = at + head.len()
-    let end = seek(b, "\"", from) ?? return ""
-    std.text.from_utf8_lossy(b[from..end])
+    let end = seek(b, "\"", from) ?? return .None
+    .Some(std.text.from_utf8_lossy(b[from..end]))
 }
 
-pub fn read_log(b: [u8], session: str) -> Log {
-    let hits: Vec<Hit> = []
-    let from: u64 = 0
+/// Reads a log piece by piece, as one can be longer than the memory it is worth, and goes on when it has grown.
+/// `waiting` is a use at the end of the log, whose answer may still come.
+pub struct LogReader {
+    pub session: str
+    pub waiting: bool = false
+    cwd: Option<str> = .None
+    start: Option<i64> = .None
+    hits: Vec<Hit> = []
+    /// Where in the next piece the lines begin that weren't searched yet.
+    from: u64 = 0
+}
+
+/// Reads `b`, and says how much of its front it is done with. The next piece is what is left, and what follows
+/// it in the log. `last` is the end of the log for now: its uses count without their answers, and come again
+/// with the next piece.
+pub fn LogReader.read(mut r: LogReader, b: [u8], last: bool) -> u64 {
+    let whole = line_start(b, b.len())
+    let b: [u8] = if last { b } else { b[0..whole] }
+    if r.cwd is .None { r.cwd = peek(b, "cwd") }
+    if r.start is .None { if peek(b, "timestamp") is .Some(t) { r.start = .Some(seconds(t) ?? 0) } }
+    let next = whole
+    r.waiting = false
+    let from = r.from
     loop {
         let at = seek(b, "/memory/", from) ?? break
         let start = line_start(b, at)
@@ -172,11 +191,31 @@ pub fn read_log(b: [u8], session: str) -> Log {
         let found = acts(v)
         if found.len() == 0 { continue }
         let when = seconds(field(v, "timestamp")) ?? continue
-        let asked = asked_before(b, start)
         let answer = answer_after(b, std.num.min(end + 1, b.len()))
+        if answer is .None {
+            if !r.waiting { r.waiting = true; next = std.num.min(start, whole) }
+            if !last { break }
+        }
+        let asked = asked_before(b, start)
+        let said = if answer is .Some(a) { a.clone() } else { "" }
         for f in found {
-            hits.push(Hit { id: f.0.clone(), event: Event { at: when, act: f.1, session: session.clone(), asked: asked.clone(), answer: answer.clone() } })
+            r.hits.push(Hit { id: f.0.clone(), event: Event { at: when, act: f.1, session: r.session.clone(), asked: asked.clone(), answer: said.clone() } })
         }
     }
-    Log { cwd: peek(b, "cwd"), start: seconds(peek(b, "timestamp")) ?? 0, hits }
+    // What comes may look this far back for its question.
+    let keep = next
+    for _ in 0..NEAR { if keep > 0 { keep = line_start(b, keep - 1) } }
+    r.from = next - keep
+    keep
+}
+
+/// What it read since the last time.
+pub fn LogReader.take(mut r: LogReader) -> Log {
+    Log { cwd: r.cwd.clone() ?? "", start: r.start ?? 0, hits: std.mem.replace<Vec<Hit>>(mut r.hits, []) }
+}
+
+pub fn read_log(b: [u8], session: str) -> Log {
+    let r = LogReader { session: session.clone() }
+    let _ = r.read(b, true)
+    r.take()
 }

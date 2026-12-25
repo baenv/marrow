@@ -99,6 +99,14 @@ test "paths from the watcher" {
     for p in ["$ROOT/-a/memory/x.md.tmp", "$ROOT/-a/s/tool-results/x.jsonl", "$ROOT/-a/notes.txt", ROOT, "/h"] { assert sort_out(ROOT, p) == .Nothing }
 }
 
+test "marrow never looks inside a folder macOS guards" {
+    for g in ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures"] {
+        let guarded = false
+        for k in GUARDED { if k == g { guarded = true } }
+        assert guarded
+    }
+}
+
 test "a log that grows is heard once, and its answer when it comes" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Room } {
         shop()?

@@ -159,11 +159,43 @@ test "the flow keeps beating until you leave it" {
         let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
         if i % 7 == 0 { w.invalidate(); let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw) }
     }
-    assert s.moving && s.tick == BLOOM + JOURNEY * 2
+    // Once it has grown in, a frame takes more than one step.
+    assert s.moving && !s.lively && s.tick == BLOOM + JOURNEY * 2 * RUNNING
     let _ = on(mut s, .Go(.Notes), ui.Cmds.new<Msg>())
     for _ in 0..REST + 1 { let _ = on(mut s, .Frame, ui.Cmds.new<Msg>()) }
     // The list only breathes.
     assert !s.lively && s.moving
+}
+
+test "a page at rest takes fewer frames, and its beat keeps its pace" {
+    for (page, sight, steps) in [(Page.Flow, Sight.Front, RUNNING), (.Flow, .Beside, BESIDE), (.Notes, .Beside, BESIDE)] {
+        let (_, s) = window(1180.0)
+        s.page = page
+        s.sight = sight
+        s.tick = BLOOM
+        s.moving = true
+        let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
+        assert !s.lively && s.stride == steps
+        let from = s.beat
+        for _ in 0..10u64 { let _ = on(mut s, .Frame, ui.Cmds.new<Msg>()) }
+        assert s.beat == from + 10 * steps
+        // A choice gets every frame again.
+        let _ = on(mut s, .Show(.Used), ui.Cmds.new<Msg>())
+        from = s.beat
+        let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
+        assert s.lively && s.beat == from + 1
+    }
+    // The list takes more frames while a drop falls.
+    let (_, s) = window(1180.0)
+    let few: u64 = 0
+    let more: u64 = 0
+    for _ in 0..DRIPS {
+        let fell = s.falling()
+        let _ = on(mut s, .Frame, ui.Cmds.new<Msg>())
+        assert s.stride == if s.falling() { RUNNING } else { SLOW }
+        if fell { more += 1 } else { few += 1 }
+    }
+    assert few > 0 && more > 0
 }
 
 test "busier notes never beat slower" {

@@ -78,8 +78,8 @@ what you ask about one project, or with a note open, can change the notes of tha
 
 18 GB of logs, one Mac.
 
-**10 s** to start the first time, with up to 300 MB of memory. then **120 to 180 MB**.<br>
-**25% to 30%** of a core while you can see it, as both pages move all the time. **6% to 8%** when other windows cover it.
+**10 s** to start the first time. **110 MB** of memory at rest.<br>
+**20% to 23%** of a core while you work in it, as both pages move all the time. **11%** while you work in another app beside it, **3%** when other windows cover it.
 
 ## code
 

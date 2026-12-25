@@ -7,7 +7,7 @@ Package {
     caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
     test_caps: [.Clock, .Env, .Fs, .Stdio]
     // Also for `std.os.Libc`, which the watcher waits with.
-    ffi: Ffi { symbols: ["marrow_covered", "marrow_give_back"], common: Link { c_sources: ["covered.c", "room.c"] } }
+    ffi: Ffi { symbols: ["marrow_sight", "marrow_give_back"], common: Link { c_sources: ["sight.c", "room.c"] } }
     deps: [
         Dep { name: "marrow" }
         Dep { name: "marrow.view" }

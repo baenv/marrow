@@ -24,6 +24,66 @@ test "a log gives the question, the read and the answer" {
     assert l.hits[0].event.answer == "Use pnpm, not npm."
 }
 
+/// What a log says, one use a line.
+fn told_by(l: Log) -> str {
+    let out = "${l.cwd} ${l.start}"
+    for h in l.hits { out.push("\n${h.id} ${h.event.at} ${h.event.act.is_use()} ${h.event.asked} / ${h.event.answer}") }
+    out
+}
+
+/// `log` read `piece` bytes at a time, as the app does.
+fn in_pieces(log: str, piece: u64) -> Log {
+    let r = LogReader { session: "s" }
+    let at: u64 = 0
+    let have: u64 = 0
+    loop {
+        let to = std.num.min(at + have + piece, log.len())
+        let last = to - at - have < piece
+        let done = r.read(log[at..to], last)
+        if last { return r.take() }
+        have = to - at - done
+        at += done
+    }
+}
+
+/// Uses with and without a question, with an answer soon, one just near enough, one too far, and none at the end.
+fn long_log() -> str {
+    let log = log_line("user", say_text("first?"), "2026-12-20T08:00:00Z")
+    let use = 0u64
+    for gap in [0u64, 3, NEAR - 1, NEAR, NEAR + 1, 7, 2] {
+        use += 1
+        log.push(log_line("assistant", tool("Read", "\"file_path\":\"$DIR/n${use}.md\""), "2026-12-20T09:0${use}:00Z"))
+        for _ in 0..gap { log.push("{\"type\":\"user\",\"tool_result\":1}\n") }
+        if use < 7 { log.push(log_line("assistant", say_text("answer $use"), "2026-12-20T09:0${use}:30Z")) }
+        if use == 4 { log.push(log_line("user", say_text("again?"), "2026-12-20T09:04:40Z")) }
+    }
+    log
+}
+
+test "a log read in pieces says the same as one read whole" {
+    let log = long_log()
+    let whole = told_by(read_log(log, "s"))
+    assert whole.contains("n1.md") && whole.contains("first? / answer 1") && whole.contains("n7.md") && !whole.contains("/ answer 5")
+    for piece in [64u64, 500, 4_096, 20_000, 1_000_000] { assert told_by(in_pieces(log, piece)) == whole }
+    // The last line may still be on its way.
+    let half = log[0..log.len() - 9].clone()
+    assert told_by(in_pieces(half, 333)) == told_by(read_log(half, "s"))
+}
+
+test "a log that grew is read on, and a use gets the answer that came later" {
+    let log = long_log()
+    let r = LogReader { session: "s" }
+    let done = r.read(log, true)
+    assert r.waiting && done > 0 && r.take().hits.len() == 7
+    let answer = log_line("assistant", say_text("at last"), "2026-12-20T10:00:00Z")
+    let more = "${log[done..log.len()].clone()}$answer"
+    let _ = r.read(more, true)
+    let l = r.take()
+    assert !r.waiting && l.cwd == "/Users/b/work/shop" && l.hits.len() == 1
+    let whole = read_log("$log$answer", "s")
+    assert l.hits[0].event.answer == "at last" && l.hits[0].event.asked == whole.hits[6].event.asked && l.hits[0].id == whole.hits[6].id
+}
+
 test "notes that Claude Code adds by itself count as recalled" {
     let line = "{\"type\":\"attachment\",\"timestamp\":\"2026-12-20T08:00:00.000Z\",\"attachment\":{\"type\":\"relevant_memories\",\"memories\":[{\"path\":\"$DIR/a.md\",\"content\":\"x\"},{\"path\":\"$DIR/b.md\",\"content\":\"y\"}]}}\n"
     let l = read_log(line, "s")

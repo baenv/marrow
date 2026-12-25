@@ -66,14 +66,39 @@ priv fn find_logs(mut logs: Vec<Log>, project: u64, dir: str, helper: bool) need
 
 shareable extern service Room { fn give_back(room: [u8]) = "marrow_give_back" }
 
-/// What a log says, and where its last whole line ends. `buf` is left empty, and costs no memory until the next log.
-fn read_log_at(path: str, session: str, mut buf: std.bytes.Bytes) -> Option<(marrow.Log, u64)> needs { std.sys.Fs, Room } {
-    buf.clear()
-    std.sys.Fs.read_into(path, mut buf) ?? return .None
-    let got = (marrow.read_log(buf.view_of(), session), whole_lines(buf.view_of()))
-    Room.give_back(buf.view_of())
-    buf.clear()
-    .Some(move got)
+/// How much of a log is read at a time. The longest are over 600 MB.
+const PIECE: u64 = 32_000_000
+
+/// The memory logs are read in. `most` is how much of it was ever used.
+struct Slate { buf: std.bytes.Bytes, most: u64 = 0 }
+
+fn Slate.new() -> Slate { Slate { buf: std.bytes.Bytes.with_capacity(PIECE * 2) } }
+
+/// Gives the memory back to macOS. It can be used again after this.
+fn Slate.clear(mut s: Slate) needs { Room } {
+    s.buf.resize(s.most, 0)
+    Room.give_back(s.buf.view_of())
+    s.buf.clear()
+    s.most = 0
+}
+
+/// Reads the log at `path` on from `at`, where the last time ended. Says where its last whole line ends, or `.None`
+/// when it can't be read.
+fn read_on(path: str, mut r: marrow.LogReader, mut at: u64, mut slate: Slate) -> Option<u64> needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .Read) ?? return .None
+    defer std.sys.Fs.close_quiet(move fd)
+    slate.buf.clear()
+    loop {
+        let got = std.sys.Fs.read_at(fd, at + slate.buf.len(), PIECE, mut slate.buf) ?? return .None
+        slate.most = std.num.max(slate.most, slate.buf.len())
+        let done = r.read(slate.buf.view_of(), got < PIECE)
+        let end = at + whole_lines(slate.buf.view_of())
+        at += done
+        if got < PIECE { return .Some(end) }
+        let left = slate.buf.len() - done
+        slate.buf.copy_within(0, done, left)
+        slate.buf.truncate(left)
+    }
 }
 
 /// Folders macOS asks the user about before an app may list them. marrow doesn't look inside.
@@ -146,17 +171,18 @@ pub fn scan_while(at: Places, heard: |marrow.view.Reading| -> bool) -> Option<ma
     }
     let logs: Vec<Log> = []
     for i in 0..folders.len() { find_logs(mut logs, i, "$root/${folders[i]}", false) }
-    let (all, done, longest): (u64, u64, u64) = (0, 0, 0)
-    for l in logs { all += l.len; longest = std.num.max(longest, l.len) }
-    // Room for any of them from the start. A buffer that grows leaves its smaller selves behind.
-    let buf = std.bytes.Bytes.with_capacity(longest + 1)
+    let (all, done): (u64, u64) = (0, 0)
+    for l in logs { all += l.len }
+    let slate = Slate.new()
     for i in 0..logs.len() {
         let l: view Log = logs[i]
-        if !heard(marrow.view.Reading { log: i + 1, logs: logs.len(), share: done.to_f32() / std.num.max(all, 1).to_f32() }) { return .None }
+        if !heard(marrow.view.Reading { log: i + 1, logs: logs.len(), share: done.to_f32() / std.num.max(all, 1).to_f32() }) { slate.clear(); return .None }
         done += l.len
-        let got = read_log_at(l.path, l.session, mut buf) ?? continue
-        lib.add_log(l.project, got.0, l.session, l.helper)
+        let r = marrow.LogReader { session: l.session.clone() }
+        let at: u64 = 0
+        if read_on(l.path, mut r, mut at, mut slate) is .Some(_) { lib.add_log(l.project, r.take(), l.session, l.helper) }
     }
+    slate.clear()
     lib.add_history(marrow.read_history(read_text(at.history)))
     for i in 0..lib.projects.len() { place(mut lib, i) }
     lib.finish()
