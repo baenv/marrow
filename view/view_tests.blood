@@ -686,7 +686,7 @@ test "a new page brings in more than a new filter, and typing brings in nothing"
 }
 
 test "every icon has its own picture, and fills its square" {
-    let all: [Shape; 20] = [.You, .Stitch, .Bone, .Chain, .Spine, .Lens, .Cross, .Play, .Stop, .Voice, .Eye, .Shut, .Needle, .Skull, .Dish, .Heart, .Vessel, .Page, .Tick, .Pause]
+    let all: [Shape; 22] = [.You, .Stitch, .Bone, .Chain, .Spine, .Lens, .Cross, .Play, .Stop, .Voice, .Eye, .Shut, .Needle, .Skull, .Dish, .Heart, .Vessel, .Page, .Tick, .Pause, .Box, .Ticked]
     for a in 0..all.len() {
         assert cut(all[a]).len() == CUT * CUT && shape_no(all[a]) == a + 1
         for b in 0..a { assert cut(all[a]) != cut(all[b]) }
@@ -857,4 +857,61 @@ test "what a search left empty can go to Claude" {
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let _ = on(mut s, .Pass, ui.Cmds.new<Msg>())
     assert s.draft == "zzqqxx" && s.jobs.len() == 0
+}
+
+test "notes to pick show their title and reason, the suggested ones ticked and the rest in one row" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.able = true
+    s.draft = "ask me what to fix"
+    let _ = on(mut s, .Send, ui.Cmds.new<Msg>())
+    let id = s.jobs[0].id
+    let ids = [n.id.clone() for n in s.lib.notes if !(n.kind is .Index) && !(n.advice is .Gone)]
+    let title = s.lib.notes[s.lib.notes.find_index({ n => n.id == ids[2] }) ?? 0].title.clone()
+    for said in [marrow.Said.Start, .Text("[[pick Which notes? | ${ids[0]} | ${ids[1]} | [x] ${ids[2]} | something else]]"), .End { ok: true, words: "" }] { told(mut s, id, said) }
+    assert s.jobs[0].asks[0].options[0] == title && s.jobs[0].asks[0].whys[0].len() > 0 && s.jobs[0].asks[0].whys[3] == ""
+    assert s.jobs[0].asks[0].picked == [true, false, false, false] && s.jobs[0].asks[0].from == 1
+    for size in [1180.0f32, 390.0] {
+        for _ in 0..2 {
+            let win = ui.Scene.open<Msg>(8192, size, 700.0)
+            let _ = win.step_with(s, mut sh, ui.OutlineText {}, draw)
+            let _ = on(mut s, .Each(id, 0), ui.Cmds.new<Msg>())
+        }
+    }
+    let _ = on(mut s, .PickRest(id, 0), ui.Cmds.new<Msg>())
+    assert s.jobs[0].asks[0].count() == 4
+    let _ = on(mut s, .PickRest(id, 0), ui.Cmds.new<Msg>())
+    assert s.jobs[0].asks[0].picked == [true, false, false, false]
+    let _ = on(mut s, .PickRest(id, 0), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .Reply(id), ui.Cmds.new<Msg>())
+    // Claude gets the id, you see the titles, and not all of them.
+    assert s.out.orders[1].prompt.contains("$title (${ids[2]})") && s.jobs[1].words.ends_with("and 1 more") && !s.jobs[1].words.contains(ids[2])
+}
+
+test "a question can be left, and an older request keeps to one line until it is pressed" {
+    let (w, s) = window(1180.0)
+    let sh = ui.FakeShell {}
+    s.able = true
+    for words in ["first", "second"] {
+        s.draft = words.clone()
+        let _ = on(mut s, .Send, ui.Cmds.new<Msg>())
+        let id = s.jobs[s.jobs.len() - 1].id
+        for said in [marrow.Said.Start, .Text("[[pick Which? | [x] a | b]]"), .Changed([s.lib.notes[1].id.clone()]), .End { ok: true, words: "" }] { told(mut s, id, said) }
+    }
+    let (first, second) = (s.jobs[0].id, s.jobs[1].id)
+    assert s.jobs[0].folded(false) && !s.jobs[1].folded(true)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Unfold(first), ui.Cmds.new<Msg>())
+    assert !s.jobs[0].folded(false)
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Leave(second), ui.Cmds.new<Msg>())
+    assert s.jobs.len() == 2 && s.out.orders.len() == 2 && !s.jobs[1].asking() && stage_word(s.jobs[1]) == "left unanswered"
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+test "buttons go on to the next row when one is full" {
+    assert in_rows([100.0, 100.0, 100.0], 210.0, 8.0) == [(0, 2), (2, 3)]
+    assert in_rows([300.0, 10.0], 210.0, 8.0) == [(0, 1), (1, 2)] && in_rows([], 210.0, 8.0).len() == 0
 }

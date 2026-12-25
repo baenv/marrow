@@ -9,7 +9,7 @@ namespace marrow.view
 
 /// `Look` goes to the list with a filter on; `Replay` starts or stops it; `Frame` moves the ink on.
 /// `Skip` ends the welcome. `Pass` takes the words of the search to Claude. `Listen` takes the news of an app that follows the logs. While the page moves, each `Frame` does. `Find` and `Kind` narrow every page, `Seek` goes to the search box; `Whole` and `Log` unfold the panel.
-@derive(Eq) pub enum Msg { Project(u64), Show(Tab), Look(Tab), Go(Page), Open(u64), Close, Replay, Frame, Find(str), Kind(Option<marrow.Kind>), Seek, Whole, Log, Clear, Via(marrow.Act), Listen, Draft(str), Send, Resolve(u64), Keep(u64), Delete(u64), Hold, Enlist(u64), Discard(u64), Again(u64), Turn(u64, u64), Stop(u64), Undo(u64), Talk, Ask, Proof(u64), Write(u64), Pick(u64, u64, u64), Reply(u64), Only(marrow.Advice), Skip, Pass }
+@derive(Eq) pub enum Msg { Project(u64), Show(Tab), Look(Tab), Go(Page), Open(u64), Close, Replay, Frame, Find(str), Kind(Option<marrow.Kind>), Seek, Whole, Log, Clear, Via(marrow.Act), Listen, Draft(str), Send, Resolve(u64), Keep(u64), Delete(u64), Hold, Enlist(u64), Discard(u64), Again(u64), Turn(u64, u64), Stop(u64), Undo(u64), Talk, Ask, Proof(u64), Write(u64), Pick(u64, u64, u64), Reply(u64), PickRest(u64, u64), Each(u64, u64), Leave(u64), Unfold(u64), Only(marrow.Advice), Skip, Pass }
 
 pub struct State {
     pub lib: marrow.Library
@@ -768,6 +768,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Write(id) => { if s.jobs.find_index({ j => j.id == id }) is .Some(j) { if s.jobs[j].stage is .Held && !s.jobs[j].sent { s.jobs[j].sent = true; s.out.writes.push(id) } } }
         .Pick(id, q, o) => s.pick(id, q, o)
         .Reply(id) => s.reply(id)
+        .PickRest(id, q) => s.pick_rest(id, q)
+        .Each(id, q) => { if s.jobs.find_index({ j => j.id == id }) is .Some(j) { if q < s.jobs[j].asks.len() { s.jobs[j].asks[q].wide = !s.jobs[j].asks[q].wide } } }
+        .Leave(id) => s.leave(id)
+        .Unfold(id) => { if s.jobs.find_index({ j => j.id == id }) is .Some(j) { s.jobs[j].unfolded = !s.jobs[j].unfolded } }
         .Proof(id) => { if s.jobs.find_index({ j => j.id == id }) is .Some(j) { s.jobs[j].whole = !s.jobs[j].whole } }
         .Talk => { s.talking = !s.talking }
         .Ask => cmds.focus(ui.key("root").child("main").child("dock").child("ask").child("q"))

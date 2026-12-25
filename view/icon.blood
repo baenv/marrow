@@ -6,7 +6,7 @@ namespace marrow.view
 const CUT: u64 = 13
 
 /// Every shape the ink prints. `Drop` is round and has no cut; the others are the pictures below.
-@derive(Copy, Eq) enum Shape { Drop, You, Stitch, Bone, Chain, Spine, Lens, Cross, Play, Stop, Voice, Eye, Shut, Needle, Skull, Dish, Heart, Vessel, Page, Tick, Pause }
+@derive(Copy, Eq) enum Shape { Drop, You, Stitch, Bone, Chain, Spine, Lens, Cross, Play, Stop, Voice, Eye, Shut, Needle, Skull, Dish, Heart, Vessel, Page, Tick, Pause, Box, Ticked }
 
 fn shape_of(k: marrow.Kind) -> Shape {
     match k { .User => .You, .Feedback => .Stitch, .Project | .Other => .Bone, .Reference => .Chain, .Index => .Spine }
@@ -57,6 +57,9 @@ priv fn cut(s: Shape) -> str {
         .Tick => "........................##..........###.........###.........###.........###...##....###....###..###......######........####..........##.................................."
         // Hold the replay
         .Pause => "...............###...###....###...###....###...###....###...###....###...###....###...###....###...###....###...###....###...###....###...###....###...###..............."
+        // Something to pick, and picked
+        .Box => "..............###########..#.........#..#.........#..#.........#..#.........#..#.........#..#.........#..#.........#..#.........#..#.........#..###########.............."
+        .Ticked => "..............###########..#.........#..#.......#.#..#......##.#..#.....##..#..#.#..##...#..#.####....#..#..##.....#..#.........#..#.........#..###########.............."
         // Notes, and what one says
         .Page => ".##########...###########..##......###..###########..##.......##..###########..##.......##..###########..##.......##..###########..###########....##...........#........."
     }
@@ -110,5 +113,5 @@ fn icon(mut v: ui.View<Msg>, key: str, s: Shape, size: f32, t: Tint, p: Look) {
 
 /// A number for each shape, to tell one drawing from another.
 fn shape_no(s: Shape) -> u64 {
-    match s { .Drop => 0, .You => 1, .Stitch => 2, .Bone => 3, .Chain => 4, .Spine => 5, .Lens => 6, .Cross => 7, .Play => 8, .Stop => 9, .Voice => 10, .Eye => 11, .Shut => 12, .Needle => 13, .Skull => 14, .Dish => 15, .Heart => 16, .Vessel => 17, .Page => 18, .Tick => 19, .Pause => 20 }
+    match s { .Drop => 0, .You => 1, .Stitch => 2, .Bone => 3, .Chain => 4, .Spine => 5, .Lens => 6, .Cross => 7, .Play => 8, .Stop => 9, .Voice => 10, .Eye => 11, .Shut => 12, .Needle => 13, .Skull => 14, .Dish => 15, .Heart => 16, .Vessel => 17, .Page => 18, .Tick => 19, .Pause => 20, .Box => 21, .Ticked => 22 }
 }
