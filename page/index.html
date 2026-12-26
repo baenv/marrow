@@ -5,7 +5,9 @@
 <title>marrow: which notes does Claude use?</title>
 <meta name="description" content="Claude Code saves notes about you and your projects. marrow is a Mac app that shows which ones it uses. Try it here with made-up notes.">
 <meta name="theme-color" content="#0a0a0a">
-<link rel="icon" href="LOGO_URL">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="LOGO_URL">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
 @font-face{font-family:"marrow text";src:url(fonts/OpenMono-Kinky.ttf)}
 @font-face{font-family:"marrow bold";src:url(fonts/OpenMono-Bold.ttf)}
@@ -106,7 +108,6 @@ footer{margin:128px 0 64px;color:var(--faint);font-size:13px}
 
 dialog{width:min(1200px,94vw);padding:0;border:0;background:none;color:var(--ink)}
 dialog::backdrop{background:#0a0a0af2}
-dialog video{display:block;width:100%;background:#000}
 dialog form{text-align:right;padding-top:10px}
 dialog button{color:var(--hot);padding:8px 0}
 
@@ -143,10 +144,10 @@ dialog button{color:var(--hot);padding:8px 0}
 
 <main>
 <header>
-  <nav><a href="intro.mp4" data-film>the film</a><a href="https://github.com/baenv/marrow"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.6 7.6 0 0 1 8 3.87c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav>
+  <nav><a href="https://github.com/baenv/marrow"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.6 7.6 0 0 1 8 3.87c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav>
   <h1 aria-label="marrow"><span class="bob" aria-hidden="true">.</span><span class="name" data-drips=".38 1.14 2.42" data-foot=".768" aria-hidden="true">MARROW</span></h1>
   <p class="lead">Claude Code saves notes about you. see <span class="whole"><b class="stamp">which ones it uses</b>,</span> and have it fix the rest.</p>
-  <p class="go"><a href="#install">install it</a><a href="intro.mp4" data-film>watch the film</a><a href="app.html">open the whole app</a></p>
+  <p class="go"><a href="#install">install it</a><a href="app.html">open the whole app</a></p>
 </header>
 
 <section aria-label="marrow, with made-up notes">
@@ -232,11 +233,6 @@ out/marrow --sample</pre><button type="button" data-copy="lines">copy</button></
 
 <footer>early: tried on one Mac. the notes, projects and people here are made up. free to use, MIT licence. written in <a href="https://blood-lang.org">Blood</a>. <a href="https://hemoji.nineheavens.online">the icons</a>. type: OpenMono and Anton, OFL licence. <a href="licences.txt">all licences</a>. not made by Anthropic.</footer>
 </main>
-
-<dialog id="film" aria-label="The film">
-  <video controls playsinline preload="none" poster="intro.jpg" src="intro.mp4"></video>
-  <form method="dialog"><button>close</button></form>
-</dialog>
 
 <script type="module">
   // The canvas can only use faces that are already in.

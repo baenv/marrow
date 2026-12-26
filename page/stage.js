@@ -1,4 +1,4 @@
-// The intro page around marrow's stage: tabs, the time line, the words said, and the film.
+// The intro page around marrow's stage: tabs, the time line and the words said.
 // marrow draws the stage and works out every verdict. This file asks it, and writes down what it says.
 import { running } from './ui/host.js'
 import { EV } from './ui/abi.js'
@@ -128,10 +128,6 @@ new IntersectionObserver(([at]) => {
 
 // The verdicts, worked out by core/judge.blood.
 fed(hear('tell_verdicts', 8192).trim().split('\n').map(l => l.split('\t')))
-
-const film = $('film'), video = film.querySelector('video')
-for (const a of document.querySelectorAll('[data-film]')) a.onclick = ev => { ev.preventDefault(); film.showModal(); video.play() }
-film.onclose = () => video.pause()
 
 // The demo runs while it is in view. Without motion it waits for a click.
 const demo = $('demo'), cut = matchMedia('(max-width: 860px)').matches ? 'ask-narrow' : 'ask'

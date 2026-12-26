@@ -4,7 +4,7 @@
 
 <img src="docs/marrow.gif" width="960" alt="marrow: what Claude Code remembers, and whether it uses it. Saved notes run like blood vessels through a beating heart, MEMORY.md, to what became of them.">
 
-[try it in your browser](https://marrow.nineheavens.online) · [the film](docs/intro.mp4) · [install](#install) · [use it](#use-it) · [ask Claude](#ask-claude) · [what it can't tell](#what-it-cant-tell)
+[try it in your browser](https://marrow.nineheavens.online) · [install](#install) · [use it](#use-it) · [ask Claude](#ask-claude) · [what it can't tell](#what-it-cant-tell)
 
 </div>
 
@@ -94,4 +94,4 @@ what you ask about one project, or with a note open, can change the notes of tha
 
 **hemoji.** the look, as a set of its own: [197 icons in blood](https://hemoji.nineheavens.online), as svg, png and gif. `page/hemoji/` draws them.
 
-[MIT](LICENSE). look and halftone after [Blood](https://github.com/anomalyco/blood) ([MIT](page/ui/LICENSE)). type: [OpenMono](page/fonts/OpenMono-OFL.txt) and [Anton](page/fonts/anton-OFL.txt) (OFL). the film's music and sounds are [made by a script](video/score.py). not made by Anthropic.
+[MIT](LICENSE). look and halftone after [Blood](https://github.com/anomalyco/blood) ([MIT](page/ui/LICENSE)). type: [OpenMono](page/fonts/OpenMono-OFL.txt) and [Anton](page/fonts/anton-OFL.txt) (OFL). not made by Anthropic.
