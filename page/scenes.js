@@ -1,5 +1,6 @@
 // The moving pictures of the page: the notes and what they get, a fix on trial, and the one way out.
 import { ACCENT, CORAL, DEEP, FAINT, TAU, still, clamp, ease, mix, fade, mist, dot, vessel, scene, heart, bead, tube, beat, line, bend, curve, write, stamp } from './blood.js'
+import './bleed.js'
 
 const $ = id => document.getElementById(id)
 const TEXT = px => `${px}px "marrow text"`, BOLD = px => `${px}px "marrow bold"`, TORN = px => `${px}px "marrow torn"`
