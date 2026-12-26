@@ -42,7 +42,7 @@
 <script type="module">
   // The canvas can only use faces that are already in.
   await Promise.allSettled(['text', 'bold', 'cond', 'mark'].map(f => document.fonts.load(`16px "marrow ${f}"`)))
-  // Left where the film's recorder finds it.
+  // Left where a script that drives the page finds it.
   globalThis.marrow = await (await import('./ui/host.js')).running
 </script>
 </body>

@@ -26,13 +26,5 @@ MEMORY.md
 PROGRESS.md
 tasks/
 
-# Video: tools and drafts
 node_modules
-.hyperframes/
-video/renders/
-# Pixabay's license doesn't let a repo pass these on. HyperFrames brings them.
-video/assets/sound/raw/impact-*
-video/assets/sound/raw/whoosh-*
-video/assets/sound/raw/key-press.mp3
-
 .wrangler/
