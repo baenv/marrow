@@ -23,6 +23,7 @@ for (const page of ['index.html', 'app.html', 'hemoji.html']) {
   const map = JSON.stringify({ imports: Object.fromEntries(wanted.map(([k, v]) => [k, data('text/javascript', v)])) })
   const html = bare(read(page))
     .replace(/url\((fonts\/[\w-]+\.ttf)\)/g, (_, f) => `url(${data('font/ttf', readFileSync(path.join(here, f)))})`)
+    .replace('LOGO_URL', data('image/svg+xml', read('../docs/logo.svg')))
     .replace('<script type="module">', () => `<script type="importmap">${map}</script>\n<script type="module">`)
   writeFileSync(path.join(out, page), html)
 }

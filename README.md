@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/logo.svg" width="112" alt="">
+
 <img src="docs/marrow.gif" width="960" alt="marrow: what Claude Code remembers, and whether it uses it. Saved notes run like blood vessels through a beating heart, MEMORY.md, to what became of them.">
 
 [try it in your browser](https://marrow.nineheavens.online) · [the film](docs/intro.mp4) · [install](#install) · [use it](#use-it) · [ask Claude](#ask-claude) · [what it can't tell](#what-it-cant-tell)

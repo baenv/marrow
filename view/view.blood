@@ -517,7 +517,7 @@ priv fn tabs(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
 
 // The window.
 
-/// The drop and the name, set in the wordmark face.
+/// The logo, which the wordmark face has as its full stop, and the name.
 priv fn lockup(mut v: ui.View<Msg>, size: f32, p: Look) {
     let st = v.style(ui.Style { font: ui.Font.sized(size, MARK), color: .Some(p.accent) })
     v.row("lockup", ui.Box { w: .Fixed(size * 4.15), h: .Fixed(size * 1.2) }) { mut v => v.text_box("t", ".MARROW", .Fixed(size * 4.15), .Fixed(size * 1.2), st) }
