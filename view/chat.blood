@@ -64,11 +64,13 @@ pub struct Outbox { pub orders: Vec<marrow.Order> = [], pub stops: Vec<u64> = []
 pub fn Outbox.is_empty(o: Outbox) -> bool { o.orders.len() + o.stops.len() + o.undos.len() + o.writes.len() + o.checked.len() + o.deletes.len() + o.lists.len() + o.drops.len() == 0 }
 
 const ASK: f32 = 52.0
+/// The air over the first answer.
+const AIR: f32 = 10.0
 const TALK: f32 = 196.0
 /// The same while Claude works, and at most with a test or a question to show.
 const WORK: f32 = 124.0
 const SHOWN: f32 = 420.0
-/// With boxes to tick, so that the button that sends them is in sight too.
+/// With boxes to tick, so that the button that sends them is in sight too. The filters of the page stay in sight as well.
 const TICKS: f32 = 560.0
 
 fn Job.busy(j: Job) -> bool { j.stage is .Waiting | .Working }
@@ -98,12 +100,12 @@ fn State.at_work(s: State, n: marrow.Note) -> bool {
     s.busy(n.id) || s.jobs.any({ j => j.stage is .Working && j.note is .None && j.step.contains(n.file) && !(n.kind is .Index) && n.id.starts_with(j.folder) })
 }
 
-/// The room the box and the answers take under a page.
+/// The room the answers and the box take under a page.
 fn State.dock_height(s: State, tall: f32) -> f32 {
     if !s.able { return 0.0 }
     if !s.talking || s.jobs.len() == 0 { return ASK }
     let j: view Job = s.jobs[s.jobs.len() - 1]
-    ASK + (if j.busy() { WORK } else if j.asking() && j.asks.any({ a => a.many }) { std.num.min(TICKS, tall * 0.64) } else if j.trial is .Some(_) || j.asking() { std.num.min(SHOWN, tall * 0.42) } else { TALK })
+    ASK + AIR + (if j.busy() { WORK } else if j.asking() && j.asks.any({ a => a.many }) { std.num.min(TICKS, std.num.max(tall - 330.0, tall * 0.42)) } else if j.trial is .Some(_) || j.asking() { std.num.min(SHOWN, tall * 0.42) } else { TALK })
 }
 
 priv fn kind_key(k: marrow.Kind) -> str {
@@ -726,30 +728,17 @@ priv fn acts(mut v: ui.View<Msg>, s: State, i: u64, fresh: bool, w: f32, p: Look
     if care && s.keepable(i) { para(mut v, "keeps", "keep leaves it alone for 90 days.", w, 12.0, TEXT, p.dim) }
 }
 
-/// The box to ask in, and under it what was asked, newest first.
+/// The box to ask in, always at the foot of the window, and over it what was asked, newest first.
 fn dock(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
     if !s.able { return }
     let open = s.talking && s.jobs.len() > 0
     let st = s.side(mut v, 34)
     v.col("dock", ui.Box { style: st, w: .Fixed(w), h: .Fixed(s.dock_height(v.height())) }) { mut v =>
         hline(mut v, "rule", p.line)
-        v.stack("ask", ui.Box { w: .Fixed(w), h: .Fixed(ASK - 1.0), pad: ui.Insets { top: 9.0 } }) { mut v =>
-            let fold = if open { "hide" } else { "last answer" }
-            let side: f32 = if s.jobs.len() > 0 { cells(fold).to_f32() * 12.0 * EM + 4.0 } else { 0.0 }
-            let st = v.style(ui.Style {
-                font: ui.Font.sized(12.5, TEXT), color: .Some(if s.draft.len() > 0 { p.text } else { p.dim }), caret_ink: .Some(p.red), corners: .Sharp
-                pad: ui.Insets { left: 34.0, right: 10.0, top: 6.0, bottom: 6.0 }, bg: .Some(p.wash), border_w: 1.0
-                border: .Some(if s.draft.len() > 0 { p.red } else { p.edge }), hover_border: .Some(p.dim), pressed_border: .Some(p.red)
-            })
-            let label = if s.jobs.any({ j => j.busy() && j.note is .None }) { "ask another, it runs next" } else if w < 480.0 { "ask Claude" } else { "ask Claude: show, check or fix notes  ⌘K" }
-            v.field("q", label, s.draft, ui.FieldSpec { w: .Fixed(w - side - (if side > 0.0 { 10.0 } else { 0.0 })), h: .Fixed(32.0), style: st }) { move t => .Draft(move t) }
-            v.on_key(.Enter, ui.Mods {}, .Send)
-            v.row("i", ui.Box { w: .Hug, h: .Fixed(32.0), align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => v.decorative(); icon(mut v, "l", .Voice, 15.0, if s.draft.len() > 0 || s.working() { .Wet } else { .Near }, p) }
-            if side > 0.0 { v.row("end", ui.Box { h: .Fixed(32.0), align: .Center, justify: .End }) { mut v => press(mut v, "fold", fold, if open { "Hide the answers" } else { "Show the answers" }, .Talk, p) } }
-        }
         if open {
             v.stack("sheet", ui.Box { h: .Fill }) { mut v =>
             v.scroll("talk", ui.Box { h: .Fill }) { mut v =>
+                v.spacer("top", .Fill, .Fixed(AIR))
                 for k in 0..std.num.min(s.jobs.len(), 30) {
                     let j: view Job = s.jobs[s.jobs.len() - 1 - k]
                     v.col_ix(j.id, ui.Box { w: .Fixed(w), pad: ui.Insets { bottom: if j.folded(k == 0) { 2.0 } else { 12.0 } } }) { mut v =>
@@ -763,6 +752,20 @@ fn dock(mut v: ui.View<Msg>, s: State, w: f32, p: Look) {
             }
             sink(mut v, FADE * 0.5, p)
             }
+        }
+        v.stack("ask", ui.Box { w: .Fixed(w), h: .Fixed(ASK - 1.0), pad: ui.Insets { top: 9.0 } }) { mut v =>
+            let fold = if open { "hide" } else { "last answer" }
+            let side: f32 = if s.jobs.len() > 0 { cells(fold).to_f32() * 12.0 * EM + 4.0 } else { 0.0 }
+            let st = v.style(ui.Style {
+                font: ui.Font.sized(12.5, TEXT), color: .Some(if s.draft.len() > 0 { p.text } else { p.dim }), caret_ink: .Some(p.red), corners: .Sharp
+                pad: ui.Insets { left: 34.0, right: 10.0, top: 6.0, bottom: 6.0 }, bg: .Some(p.wash), border_w: 1.0
+                border: .Some(if s.draft.len() > 0 { p.red } else { p.edge }), hover_border: .Some(p.dim), pressed_border: .Some(p.red)
+            })
+            let label = if s.jobs.any({ j => j.busy() && j.note is .None }) { "ask another, it runs next" } else if w < 480.0 { "ask Claude" } else { "ask Claude: show, check or fix notes  ⌘K" }
+            v.field("q", label, s.draft, ui.FieldSpec { w: .Fixed(w - side - (if side > 0.0 { 10.0 } else { 0.0 })), h: .Fixed(32.0), style: st }) { move t => .Draft(move t) }
+            v.on_key(.Enter, ui.Mods {}, .Send)
+            v.row("i", ui.Box { w: .Hug, h: .Fixed(32.0), align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => v.decorative(); icon(mut v, "l", .Voice, 15.0, if s.draft.len() > 0 || s.working() { .Wet } else { .Near }, p) }
+            if side > 0.0 { v.row("end", ui.Box { h: .Fixed(32.0), align: .Center, justify: .End }) { mut v => press(mut v, "fold", fold, if open { "Hide the answers" } else { "Show the answers" }, .Talk, p) } }
         }
     }
 }

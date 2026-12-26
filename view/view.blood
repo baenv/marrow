@@ -672,34 +672,37 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             let edge: f32 = if wide { EDGE } else { 14.0 }
             let w = room - edge * 2.0
             v.col("main", ui.Box { w: .Fixed(room), h: .Fill, pad: ui.Insets { left: edge, right: edge } }) { mut v =>
-                let used: f32 = 60.0
-                if !wide {
-                    used += 56.0 + s.bar
-                    v.spacer("lights", .Fill, .Fixed(s.bar))
-                    let st = s.side(mut v, 0)
-                    v.row("bar", ui.Box { style: st, w: .Fixed(w), h: .Fixed(56.0), align: .Center }) { mut v =>
-                        lockup(mut v, 30.0, p)
-                        stepper(mut v, s, w - 30.0 * 4.15, p)
+                // What doesn't fit is cut here, so that the box keeps its place at the foot.
+                v.col("page", ui.Box { w: .Fixed(w), h: .Fixed(std.num.max(tall - s.dock_height(tall), 0.0)), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                    let used: f32 = 60.0
+                    if !wide {
+                        used += 56.0 + s.bar
+                        v.spacer("lights", .Fill, .Fixed(s.bar))
+                        let st = s.side(mut v, 0)
+                        v.row("bar", ui.Box { style: st, w: .Fixed(w), h: .Fixed(56.0), align: .Center }) { mut v =>
+                            lockup(mut v, 30.0, p)
+                            stepper(mut v, s, w - 30.0 * 4.15, p)
+                        }
                     }
-                }
-                pages(mut v, s, w, p)
-                if s.page is .Flow {
-                    let act = if s.replay is .None && s.open is .Some(i) { clip(s.course(i), (w / (12.5 * EM)).to_u64() - 3) } else if s.replay is .None && s.told() is .Some(t) { clip(t, (w / (12.5 * EM)).to_u64() - 3) } else if s.replay is .Some(_) { if s.paused { "paused on ${marrow.day(s.clock(), s.lib.offset)}." } else { "replaying the month." } }
-                        else if s.still { "click a note to open it." }
-                        else if s.count(.All) + s.count(.Gone) == 0 { "nothing flows here." }
-                        else if w < 480.0 { "tap a note. busier ones beat faster." } else { "the busier, the faster the beat. click one, or replay the month." }
-                    kinds(mut v, s, w, p)
-                    hline(mut v, "rule", p.line)
-                    let st = s.come(mut v, HEADS)
-                    lead(mut v, act, w, st, p)
-                    flow(mut v, s, w, std.num.max(tall - used - filters(w) - 1.0 - LEAD - BARS - 34.0 - 16.0 - s.dock_height(tall), 220.0), p)
-                    v.spacer("air", .Fill, .Fixed(8.0))
-                    timeline(mut v, s, w, p)
-                } else {
-                    tabs(mut v, s, w, p)
-                    kinds(mut v, s, w, p)
-                    hline(mut v, "rule", p.line)
-                    list(mut v, s, w, p)
+                    pages(mut v, s, w, p)
+                    if s.page is .Flow {
+                        let act = if s.replay is .None && s.open is .Some(i) { clip(s.course(i), (w / (12.5 * EM)).to_u64() - 3) } else if s.replay is .None && s.told() is .Some(t) { clip(t, (w / (12.5 * EM)).to_u64() - 3) } else if s.replay is .Some(_) { if s.paused { "paused on ${marrow.day(s.clock(), s.lib.offset)}." } else { "replaying the month." } }
+                            else if s.still { "click a note to open it." }
+                            else if s.count(.All) + s.count(.Gone) == 0 { "nothing flows here." }
+                            else if w < 480.0 { "tap a note. busier ones beat faster." } else { "the busier, the faster the beat. click one, or replay the month." }
+                        kinds(mut v, s, w, p)
+                        hline(mut v, "rule", p.line)
+                        let st = s.come(mut v, HEADS)
+                        lead(mut v, act, w, st, p)
+                        flow(mut v, s, w, std.num.max(tall - used - filters(w) - 1.0 - LEAD - BARS - 34.0 - 16.0 - s.dock_height(tall), 220.0), p)
+                        v.spacer("air", .Fill, .Fixed(8.0))
+                        timeline(mut v, s, w, p)
+                    } else {
+                        tabs(mut v, s, w, p)
+                        kinds(mut v, s, w, p)
+                        hline(mut v, "rule", p.line)
+                        list(mut v, s, w, p)
+                    }
                 }
                 dock(mut v, s, w, p)
             }
@@ -752,7 +755,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Clear => s.widen(mut cmds)
         .Skip => { if s.ready && s.leaving == 0 { s.leaving = 1 } }
         .Listen => { if s.still { s.fresh = [] } else { stir(mut s, mut cmds) }; s.listen(mut cmds) }
-        .Seek => cmds.focus(ui.key("root").child("main").child("pages").child("find").child("q"))
+        .Seek => cmds.focus(ui.key("root").child("main").child("page").child("pages").child("find").child("q"))
         .Draft(t) => { s.draft = move t }
         .Send => s.send()
         .Resolve(i) => s.resolve(i)

@@ -10,7 +10,7 @@ test "tabs filter, a click opens a note, Escape closes it" {
         let (w, s) = window(size)
         let sh = ui.FakeShell {}
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-        let grid = ui.key("root").child("main").child("grid").child("rows")
+        let grid = ui.key("root").child("main").child("page").child("grid").child("rows")
         w.input_with(mut s, .Activate { id: grid.index(1).child("b") }, draw, on)
         assert s.open == .Some(1)
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
@@ -88,7 +88,7 @@ test "the replay starts empty, ends where the page is, and stops itself" {
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     }
     assert s.flow().times[0] == whole.times[0] && s.flow().loads == whole.loads
-    w.input_with(mut s, .Activate { id: ui.key("root").child("main").child("time").child("play").child("two").child("end").child("b") }, draw, on)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("main").child("page").child("time").child("play").child("two").child("end").child("b") }, draw, on)
     assert s.replay is .None
 }
 
@@ -914,4 +914,31 @@ test "a question can be left, and an older request keeps to one line until it is
 test "buttons go on to the next row when one is full" {
     assert in_rows([100.0, 100.0, 100.0], 210.0, 8.0) == [(0, 2), (2, 3)]
     assert in_rows([300.0, 10.0], 210.0, 8.0) == [(0, 1), (1, 2)] && in_rows([], 210.0, 8.0).len() == 0
+}
+
+test "the ask box stays at the foot of the window, whatever opens over it" {
+    let sh = ui.FakeShell {}
+    for (wide, tall) in [(1180.0f32, 700.0f32), (800.0, 560.0), (390.0, 683.0), (390.0, 560.0)] {
+        for place in 0..3u64 {
+            let s = State { lib: sample(1_798_100_000), able: true }
+            if place == 1 { s.page = .Flow }
+            if place == 2 { s.open = .Some(1) }
+            let dock = if place == 2 && wide < 1080.0 { ui.key("root").child("solo").child("panel") } else { ui.key("root").child("main") }
+            let ask = dock.child("dock").child("ask").child("q")
+            for state in 0..4u64 {
+                if state == 1 { s.draft = "check it"; let _ = on(mut s, .Send, ui.Cmds.new<Msg>()) }
+                if state == 2 { let id = s.jobs[0].id; for said in [marrow.Said.Start, .Tried(sample_trial(false)), .End { ok: true, words: "" }] { told(mut s, id, said) } }
+                if state == 3 {
+                    s.draft = "ask me"
+                    let _ = on(mut s, .Send, ui.Cmds.new<Msg>())
+                    let id = s.jobs[1].id
+                    for said in [marrow.Said.Start, .Text("[[pick Which? | [x] a | b | c]]"), .End { ok: true, words: "" }] { told(mut s, id, said) }
+                }
+                let w = ui.Scene.open<Msg>(8192, wide, tall)
+                let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+                let at = w.rect_of(ask) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+                assert at.h == 32.0 && std.f32.abs(at.y + at.h - (tall - 10.0)) < 0.6
+            }
+        }
+    }
 }
