@@ -92,6 +92,6 @@ what you ask about one project, or with a note open, can change the notes of tha
 
 **to change the code.** `brew install gitleaks`, then `git config core.hooksPath .githooks`. a commit is checked for secrets, real home folders and files over 5 MB, and has to compile. the tests run before the code leaves your Mac. CI looks for secrets once more.
 
-**hemoji.** the look, as a set of its own: [193 icons in blood](https://hemoji.nineheavens.online), as svg, png and gif. `page/hemoji/` draws them.
+**hemoji.** the look, as a set of its own: [197 icons in blood](https://hemoji.nineheavens.online), as svg, png and gif. `page/hemoji/` draws them.
 
 [MIT](LICENSE). look and halftone after [Blood](https://github.com/anomalyco/blood) ([MIT](page/ui/LICENSE)). type: [OpenMono](page/fonts/OpenMono-OFL.txt) and [Anton](page/fonts/anton-OFL.txt) (OFL). the film's music and sounds are [made by a script](video/score.py). not made by Anthropic.

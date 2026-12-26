@@ -72,7 +72,7 @@ fn State.greet(mut s: State) {
 /// Where the name bleeds: the foot of a letter, in ems from the left, and how many frames after the others.
 const WOUNDS: [(f32, u64); 5] = [(0.284, 0), (1.05, 150), (2.278, 60), (3.10, 210), (3.81, 105)]
 /// Just inside the feet of the letters, in ems under the top of the name, so that no gap shows.
-const FEET: f32 = 0.95
+const FEET: f32 = 0.93
 /// A run of blood gathers for `GATHERS` frames, then lets go of its drop; the next starts after `DRIPS`.
 const DRIPS: u64 = 330
 const GATHERS: u64 = 84
